@@ -1,0 +1,77 @@
+package sse
+
+import (
+	"encoding/json"
+	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
+	"github.com/google/uuid"
+)
+
+type policy struct {
+	permission string
+	global     bool
+}
+
+var policies = map[string]policy{
+	"enterprise.created":          {"enterprise.read", true},
+	"enterprise.updated":          {"enterprise.read", true},
+	"enterprise.activity.changed": {"enterprise.read", true},
+	"user.created":                {"user.read", false},
+	"user.updated":                {"user.read", false},
+	"user.activity.changed":       {"user.read", false},
+	"role.created":                {"role.read", false},
+	"role.updated":                {"role.read", false},
+	"role.deleted":                {"role.read", false},
+	"auth.permissions.changed":    {"role.read", false},
+}
+
+// Capture only the identity and permission set needed by the broker.
+type audience struct {
+	userID       string
+	enterpriseID string
+	system       bool
+	grants       map[string]bool
+}
+
+func audienceFor(p authentication.Principal) audience {
+	a := audience{userID: p.User.ID.String(), system: p.Role.Kind == "system", grants: map[string]bool{}}
+	if p.User.EnterpriseID != nil {
+		a.enterpriseID = p.User.EnterpriseID.String()
+	}
+	for _, c := range p.Permissions {
+		if p.Has(c) {
+			a.grants[c] = true
+		}
+	}
+	return a
+}
+func (a audience) allows(e events.Event) bool {
+	rule, ok := policies[e.Type]
+	if !ok || !a.grants[rule.permission] {
+		return false
+	}
+	if e.Scope.UserID != "" && e.Scope.UserID != a.userID {
+		return false
+	}
+	if rule.global {
+		return a.system && a.enterpriseID == "" && e.Scope.EnterpriseID == ""
+	}
+	return !a.system && a.enterpriseID != "" && a.enterpriseID == e.Scope.EnterpriseID
+}
+
+// Public DTO, intentionally not the original payload. Extend explicitly for new event types.
+type publicChange struct {
+	ID uuid.UUID `json:"id"`
+}
+
+func project(e events.Event) ([]byte, bool) {
+	if _, ok := policies[e.Type]; !ok {
+		return nil, false
+	}
+	var d publicChange
+	if json.Unmarshal([]byte(e.Data), &d) != nil || d.ID == uuid.Nil {
+		return nil, false
+	}
+	data, err := json.Marshal(d)
+	return data, err == nil
+}

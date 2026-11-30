@@ -1,0 +1,75 @@
+package sse
+
+import (
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
+	"github.com/google/uuid"
+	"testing"
+)
+
+func TestProjection(t *testing.T) {
+	id := uuid.NewString()
+	e := events.Event{Type: "user.updated", Data: `{"id":"` + id + `","passwordHash":"secret"}`}
+	data, ok := project(e)
+	if !ok || string(data) != `{"id":"`+id+`"}` {
+		t.Fatal(string(data), ok)
+	}
+	e.Type = "private.event"
+	if _, ok = project(e); ok {
+		t.Fatal("private event projected")
+	}
+	e.Type = "user.updated"
+	e.Data = `{"id":"bad"}`
+	if _, ok = project(e); ok {
+		t.Fatal("invalid DTO")
+	}
+	if (audience{}).allows(events.Event{Type: "enterprise.created"}) {
+		t.Fatal("anonymous global access")
+	}
+}
+func TestBrokerLimits(t *testing.T) {
+	b := New(events.New(), nil)
+	id := uuid.New()
+	for i := 0; i < maxPerUser; i++ {
+		if !b.reserve(id) {
+			t.Fatal("early limit")
+		}
+	}
+	if b.reserve(id) {
+		t.Fatal("limit bypass")
+	}
+	b.release(id)
+	if !b.reserve(id) {
+		t.Fatal("not released")
+	}
+	b.Close()
+	if b.reserve(uuid.New()) {
+		t.Fatal("closed broker")
+	}
+}
+
+func TestPolicy(t *testing.T) {
+	tenant, other, user := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	a := audience{userID: user, enterpriseID: tenant, grants: map[string]bool{"user.read": true, "enterprise.read": true}}
+	sys := audience{system: true, grants: map[string]bool{"enterprise.read": true, "user.read": true}}
+	for _, tc := range []struct {
+		a    audience
+		e    events.Event
+		want bool
+	}{
+		{a, events.Event{Type: "user.updated", Scope: events.Scope{EnterpriseID: tenant}}, true},
+		{a, events.Event{Type: "user.updated", Scope: events.Scope{EnterpriseID: other}}, false},
+		{a, events.Event{Type: "user.updated", Scope: events.Scope{EnterpriseID: tenant, UserID: user}}, true},
+		{a, events.Event{Type: "user.updated", Scope: events.Scope{EnterpriseID: tenant, UserID: other}}, false},
+		{a, events.Event{Type: "role.updated", Scope: events.Scope{EnterpriseID: tenant}}, false},
+		{a, events.Event{Type: "user.updated"}, false},
+		{a, events.Event{Type: "enterprise.updated"}, false},
+		{a, events.Event{Type: "private.event", Scope: events.Scope{EnterpriseID: tenant}}, false},
+		{sys, events.Event{Type: "enterprise.updated"}, true},
+		{sys, events.Event{Type: "enterprise.updated", Scope: events.Scope{EnterpriseID: tenant}}, false},
+		{sys, events.Event{Type: "user.updated", Scope: events.Scope{EnterpriseID: tenant}}, false},
+	} {
+		if got := tc.a.allows(tc.e); got != tc.want {
+			t.Errorf("%+v got %t want %t", tc.e, got, tc.want)
+		}
+	}
+}

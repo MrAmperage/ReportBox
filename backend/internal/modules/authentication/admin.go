@@ -194,6 +194,9 @@ func (s *Service) CreateRole(ctx context.Context, token string, eid uuid.UUID, d
 		}
 		return nil
 	})
+	if err == nil {
+		s.publish("role.created", eid, out.ID)
+	}
 	return out, err
 }
 func (s *Service) UpdateRole(ctx context.Context, token string, eid, id uuid.UUID, d RoleDetails) (RoleView, error) {
@@ -229,10 +232,15 @@ func (s *Service) UpdateRole(ctx context.Context, token string, eid, id uuid.UUI
 		out, err = s.roleView(tx, r)
 		return err
 	})
+	if err == nil {
+		s.access.invalidate(accessChange{RoleID: id})
+		s.publish("role.updated", eid, id)
+		s.publish("auth.permissions.changed", eid, id)
+	}
 	return out, err
 }
 func (s *Service) DeleteRole(ctx context.Context, token string, eid, id uuid.UUID) error {
-	return s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
 		if err := requireTenant(p, eid, "role.delete"); err != nil {
 			return err
 		}
@@ -252,6 +260,10 @@ func (s *Service) DeleteRole(ctx context.Context, token string, eid, id uuid.UUI
 		}
 		return conflict(tx.Delete(&r).Error)
 	})
+	if err == nil {
+		s.publish("role.deleted", eid, id)
+	}
+	return err
 }
 func (s *Service) ListUsers(ctx context.Context, token string, eid uuid.UUID, limit, offset int) ([]User, error) {
 	if !validPage(limit, offset) {
@@ -365,6 +377,9 @@ func (s *Service) CreateUser(ctx context.Context, token string, eid uuid.UUID, d
 		out = User{ID: uuid.New(), EnterpriseID: &eid, RoleID: r.ID, Login: v.Login, PasswordHash: hash, FirstName: v.FirstName, LastName: v.LastName, MiddleName: v.MiddleName, IsActive: true}
 		return conflict(tx.Create(&out).Error)
 	})
+	if err == nil {
+		s.publish("user.created", eid, out.ID)
+	}
 	return out, err
 }
 func (s *Service) UpdateUser(ctx context.Context, token string, eid, id uuid.UUID, d UserDetails) (User, error) {
@@ -391,10 +406,14 @@ func (s *Service) UpdateUser(ctx context.Context, token string, eid, id uuid.UUI
 		out, err = scopedUser(tx, eid, id)
 		return err
 	})
+	if err == nil {
+		s.access.invalidate(accessChange{UserID: id})
+		s.publish("user.updated", eid, id)
+	}
 	return out, err
 }
 func (s *Service) SetUserActive(ctx context.Context, token string, eid, id uuid.UUID, active bool) error {
-	return s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
 		u, err := s.manageableUser(tx, p, eid, id, "user.deactivate")
 		if err != nil {
 			return err
@@ -407,6 +426,13 @@ func (s *Service) SetUserActive(ctx context.Context, token string, eid, id uuid.
 		}
 		return nil
 	})
+	if err == nil {
+		if !active {
+			s.access.invalidate(accessChange{UserID: id})
+		}
+		s.publish("user.activity.changed", eid, id)
+	}
+	return err
 }
 func (s *Service) ResetPassword(ctx context.Context, token string, eid, id uuid.UUID, password string) error {
 	p, err := s.Authenticate(ctx, token)
@@ -429,7 +455,7 @@ func (s *Service) ResetPassword(ctx context.Context, token string, eid, id uuid.
 	if err != nil {
 		return err
 	}
-	return s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+	err = s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
 		u, err := s.manageableUser(tx, p, eid, id, "user.password.reset")
 		if err != nil {
 			return err
@@ -439,6 +465,10 @@ func (s *Service) ResetPassword(ctx context.Context, token string, eid, id uuid.
 		}
 		return revoke(tx, "user_id = ?", id)
 	})
+	if err == nil {
+		s.access.invalidate(accessChange{UserID: id})
+	}
+	return err
 }
 
 // System operations coordinate both modules inside a single transaction.
@@ -480,6 +510,9 @@ func (s *Service) CreateEnterprise(ctx context.Context, token string, d enterpri
 		_, err = s.ensureRole(tx, &out.ID, kindAdministrator)
 		return err
 	})
+	if err == nil {
+		s.publish("enterprise.created", uuid.Nil, out.ID)
+	}
 	return out, err
 }
 func (s *Service) UpdateEnterprise(ctx context.Context, token string, id uuid.UUID, d enterprise.Details) (enterprise.Enterprise, error) {
@@ -492,6 +525,9 @@ func (s *Service) UpdateEnterprise(ctx context.Context, token string, id uuid.UU
 		out, err = s.enterprises.WithTransaction(tx).Update(ctx, id, d)
 		return err
 	})
+	if err == nil {
+		s.publish("enterprise.updated", uuid.Nil, id)
+	}
 	return out, err
 }
 func (s *Service) SetEnterpriseActive(ctx context.Context, token string, id uuid.UUID, active bool) (enterprise.Enterprise, error) {
@@ -519,6 +555,12 @@ func (s *Service) SetEnterpriseActive(ctx context.Context, token string, id uuid
 		}
 		return nil
 	})
+	if err == nil {
+		if !active {
+			s.access.invalidate(accessChange{EnterpriseID: id})
+		}
+		s.publish("enterprise.activity.changed", uuid.Nil, id)
+	}
 	return out, err
 }
 

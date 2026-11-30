@@ -7,8 +7,10 @@ import (
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/config"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/logger"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/sse"
 	"go.uber.org/fx"
 )
 
@@ -18,8 +20,10 @@ func options() []fx.Option {
 	return []fx.Option{
 		fx.StartTimeout(45 * time.Second), fx.StopTimeout(30 * time.Second),
 		fx.Provide(config.Load, logger.New, database.New),
+		events.Module,
 		enterprise.Module,
 		authentication.Module,
+		sse.Module,
 		fx.Invoke(httpserver.Register),
 	}
 }
