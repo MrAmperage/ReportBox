@@ -11,6 +11,7 @@ import (
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
 	"go.uber.org/fx"
 )
@@ -43,6 +44,7 @@ func loadSettings() (settings, error) {
 type params struct {
 	fx.In
 	Lifecycle   fx.Lifecycle
+	Events      *events.Bus
 	Logger      *slog.Logger
 	DB          *database.Database
 	Enterprises *enterprise.Service
@@ -55,7 +57,7 @@ func newService(p params) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{db: p.DB.ORM, enterprises: p.Enterprises, catalog: defs, settings: p.Settings, limiter: newLimiter(), hashSlots: make(chan struct{}, 2)}
+	s := &Service{events: p.Events, log: p.Logger, db: p.DB.ORM, enterprises: p.Enterprises, catalog: defs, settings: p.Settings, limiter: newLimiter(), hashSlots: make(chan struct{}, 2)}
 	var cancel context.CancelFunc
 	var done chan struct{}
 	p.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error {

@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type Service struct {
+	events      *events.Bus
+	log         *slog.Logger
+	access      accessWatch
 	db          *gorm.DB
 	enterprises *enterprise.Service
 	catalog     map[string]Definition
@@ -285,7 +290,7 @@ func (s *Service) Sessions(ctx context.Context, token string) ([]Session, error)
 	return out, err
 }
 func (s *Service) RevokeSession(ctx context.Context, token string, id uuid.UUID) error {
-	return s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
 		r := tx.Model(&Session{}).Where("id = ? AND user_id = ? AND revoked_at IS NULL", id, p.User.ID).Update("revoked_at", time.Now().UTC())
 		if r.Error != nil {
 			return r.Error
@@ -295,9 +300,18 @@ func (s *Service) RevokeSession(ctx context.Context, token string, id uuid.UUID)
 		}
 		return nil
 	})
+	if err == nil {
+		s.access.invalidate(accessChange{SessionID: id})
+	}
+	return err
 }
 func (s *Service) Logout(ctx context.Context, token string) error {
-	return s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error { return revoke(tx, "id = ?", p.SessionID) })
+	var id uuid.UUID
+	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error { id = p.SessionID; return revoke(tx, "id = ?", id) })
+	if err == nil {
+		s.access.invalidate(accessChange{SessionID: id})
+	}
+	return err
 }
 func revoke(tx *gorm.DB, where string, arg any) error {
 	return tx.Model(&Session{}).Where("revoked_at IS NULL").Where(where, arg).Update("revoked_at", time.Now().UTC()).Error
@@ -318,7 +332,7 @@ func (s *Service) ChangePassword(ctx context.Context, token, old, new string) er
 	if err != nil {
 		return err
 	}
-	return s.withActor(ctx, token, func(tx *gorm.DB, current Principal) error {
+	err = s.withActor(ctx, token, func(tx *gorm.DB, current Principal) error {
 		if current.User.PasswordHash != p.User.PasswordHash {
 			return ErrUnauthorized
 		}
@@ -327,6 +341,10 @@ func (s *Service) ChangePassword(ctx context.Context, token, old, new string) er
 		}
 		return revoke(tx, "user_id = ?", p.User.ID)
 	})
+	if err == nil {
+		s.access.invalidate(accessChange{UserID: p.User.ID})
+	}
+	return err
 }
 
 // Prevent unbounded accumulation; revoked and expired records may be cleaned after retention.

@@ -2,9 +2,12 @@ package authentication
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/google/uuid"
 	"go.uber.org/fx"
 	"gorm.io/driver/postgres"
@@ -54,7 +58,7 @@ func TestPostgresLifecycle(t *testing.T) {
 	t.Setenv("AUTH_BOOTSTRAP_PASSWORD", "system long test secret")
 	t.Setenv("AUTH_COOKIE_SECURE", "false")
 	var s *Service
-	app := fx.New(fx.NopLogger, fx.Supply(&database.Database{ORM: db, SQL: pool}, slog.New(slog.NewTextHandler(io.Discard, nil))), enterprise.Module, Module,
+	app := fx.New(fx.NopLogger, fx.Supply(&database.Database{ORM: db, SQL: pool}, slog.New(slog.NewTextHandler(io.Discard, nil))), enterprise.Module, events.Module, Module,
 		fx.Provide(fx.Annotate(func() []Definition {
 			return []Definition{
 				{Code: "test.tenant.denied", Name: "Tenant not granted by default"},
@@ -80,9 +84,23 @@ func TestPostgresLifecycle(t *testing.T) {
 	if !systemPrincipal.Has("test.global.allowed") || systemPrincipal.Has("test.global.denied") || systemPrincipal.Has("test.tenant.allowed") {
 		t.Fatal("system default permission policy")
 	}
+	subscription, err := s.events.Subscribe(32, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
 	a, err := s.CreateEnterprise(ctx, sys, enterprise.Details{Name: "A", Timezone: "UTC"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case e := <-subscription.Events():
+		var data entityChanged
+		if e.Type != "enterprise.created" || e.Scope.EnterpriseID != "" || json.Unmarshal([]byte(e.Data), &data) != nil || data.ID != a.ID {
+			t.Fatalf("wrong enterprise event: %+v", e)
+		}
+	default:
+		t.Fatal("missing post-commit event")
 	}
 	b, err := s.CreateEnterprise(ctx, sys, enterprise.Details{Name: "B", Timezone: "UTC"})
 	if err != nil {
@@ -111,8 +129,22 @@ func TestPostgresLifecycle(t *testing.T) {
 	if _, err = s.ListRoles(ctx, token, b.ID, 50, 0); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cross tenant: %v", err)
 	}
+	// Drain already published notifications, then verify a rejected mutation emits nothing.
+drain:
+	for {
+		select {
+		case <-subscription.Events():
+		default:
+			break drain
+		}
+	}
 	if _, err = s.CreateRole(ctx, token, a.ID, RoleDetails{Name: "bad", Permissions: []string{"enterprise.read"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("global escalation: %v", err)
+	}
+	select {
+	case e := <-subscription.Events():
+		t.Fatalf("failed mutation published %+v", e)
+	default:
 	}
 	role, err := s.CreateRole(ctx, token, a.ID, RoleDetails{Name: "Dispatcher", Permissions: []string{"user.read"}})
 	if err != nil {
@@ -129,8 +161,33 @@ func TestPostgresLifecycle(t *testing.T) {
 	if err = s.DeleteRole(ctx, token, a.ID, role.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("assigned role deletion: %v", err)
 	}
+	request := httptest.NewRequest("GET", "http://localhost/api/events", nil)
+	request.AddCookie(&http.Cookie{Name: cookieName, Value: ut})
+	_, invalidated, unwatch, err := s.WatchRequest(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unwatch()
+	if _, err = s.UpdateRole(ctx, token, a.ID, role.ID, RoleDetails{Name: "Dispatcher", Permissions: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-invalidated:
+	default:
+		t.Fatal("role change did not invalidate access")
+	}
+	_, invalidatedAgain, unwatchAgain, err := s.WatchRequest(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unwatchAgain()
 	if _, err = s.SetEnterpriseActive(ctx, sys, a.ID, false); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-invalidatedAgain:
+	default:
+		t.Fatal("enterprise deactivation did not invalidate access")
 	}
 	if _, err = s.SetEnterpriseActive(ctx, sys, a.ID, true); err != nil {
 		t.Fatal(err)

@@ -19,7 +19,10 @@ import (
 )
 
 // Routes are contributed by application modules via Fx, independently of the HTTP server.
-type Routes struct{ Register func(chi.Router) }
+type Routes struct {
+	Register       func(chi.Router)
+	BeforeShutdown func()
+}
 type RouteParams struct {
 	fx.In
 	Routes []Routes `group:"http_routes"`
@@ -69,6 +72,11 @@ func Register(lc fx.Lifecycle, shutdown fx.Shutdowner, c config.Config, db *data
 		},
 		OnStop: func(ctx context.Context) error {
 			ready.Store(false)
+			for _, module := range modules.Routes {
+				if module.BeforeShutdown != nil {
+					module.BeforeShutdown()
+				}
+			}
 			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			if err := s.Shutdown(ctx); err != nil {
