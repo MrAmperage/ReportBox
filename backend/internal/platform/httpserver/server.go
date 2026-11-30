@@ -4,20 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/config"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/frontend"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/fx"
-	"log/slog"
-	"net"
-	"net/http"
 	"sync/atomic"
-	"time"
 )
 
-func Register(lc fx.Lifecycle, shutdown fx.Shutdowner, c config.Config, db *database.Database, log *slog.Logger) error {
+// Routes are contributed by application modules via Fx, independently of the HTTP server.
+type Routes struct{ Register func(chi.Router) }
+type RouteParams struct {
+	fx.In
+	Routes []Routes `group:"http_routes"`
+}
+
+func Register(lc fx.Lifecycle, shutdown fx.Shutdowner, c config.Config, db *database.Database, log *slog.Logger, modules RouteParams) error {
 	static, err := frontend.New(c.FrontendDir)
 	if err != nil {
 		return err
@@ -36,6 +44,9 @@ func Register(lc fx.Lifecycle, shutdown fx.Shutdowner, c config.Config, db *data
 		respond(w, 200, "ready")
 	})
 	r.Get("/api/status", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, "ok") })
+	for _, module := range modules.Routes {
+		module.Register(r)
+	}
 	r.NotFound(static.ServeHTTP)
 	s := &http.Server{Addr: c.HTTPAddress, Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	// No global WriteTimeout: future SSE handlers need streaming-specific deadlines.
