@@ -30,7 +30,7 @@ type Database struct {
 
 func New(p Params) (*Database, error) {
 	// Disable implicit ping; startup uses a bounded context instead.
-	db, err := gorm.Open(postgres.Open(p.Config.DatabaseURL), &gorm.Config{DisableAutomaticPing: true, Logger: gormlog.Default.LogMode(gormlog.Silent)})
+	db, err := gorm.Open(postgres.Open(p.Config.Database.DSN()), &gorm.Config{DisableAutomaticPing: true, Logger: gormlog.Default.LogMode(gormlog.Silent)})
 	if err != nil {
 		return nil, fmt.Errorf("initialize PostgreSQL driver")
 	}
