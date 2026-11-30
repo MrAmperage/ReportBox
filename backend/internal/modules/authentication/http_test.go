@@ -1,0 +1,35 @@
+package authentication
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCSRF(t *testing.T) {
+	s := Service{settings: settings{secure: true}}
+	h := s.CSRF(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		method, origin, header, fetch string
+		want                          int
+	}{{"GET", "", "", "", 204}, {"POST", "", "", "", 403}, {"POST", "https://evil.invalid", "1", "", 403}, {"POST", "https://reportbox.test", "1", "cross-site", 403}, {"POST", "https://reportbox.test", "1", "same-origin", 204}, {"DELETE", "", "1", "", 204}} {
+		r := httptest.NewRequest(tc.method, "https://reportbox.test/api/auth/logout", nil)
+		r.Header.Set("Origin", tc.origin)
+		r.Header.Set(csrfHeader, tc.header)
+		r.Header.Set("Sec-Fetch-Site", tc.fetch)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("%+v got %d", tc, w.Code)
+		}
+	}
+}
+func TestCookie(t *testing.T) {
+	s := Service{settings: settings{secure: true}}
+	w := httptest.NewRecorder()
+	s.cookie(w, "token", false)
+	c := w.Result().Cookies()
+	if len(c) != 1 || !c[0].HttpOnly || !c[0].Secure || c[0].SameSite != http.SameSiteStrictMode || c[0].Domain != "" || c[0].Path != "/" {
+		t.Fatal("cookie attributes")
+	}
+}
