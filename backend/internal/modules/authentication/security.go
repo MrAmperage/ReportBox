@@ -39,8 +39,8 @@ func validText(v string, n int) bool {
 	return utf8.ValidString(v) && utf8.RuneCountInString(v) <= n && !strings.ContainsRune(v, 0)
 }
 func validatePassword(v string) error {
-	if !utf8.ValidString(v) || utf8.RuneCountInString(v) < 15 || len(v) > 1024 || strings.ContainsRune(v, 0) {
-		return fmt.Errorf("%w: password must contain at least 15 characters and at most 1024 bytes", ErrInvalid)
+	if !utf8.ValidString(v) || utf8.RuneCountInString(v) < 4 || len(v) > 1024 || strings.ContainsRune(v, 0) {
+		return fmt.Errorf("%w: password must contain at least 4 characters and at most 1024 bytes", ErrInvalid)
 	}
 	return nil
 }

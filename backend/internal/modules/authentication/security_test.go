@@ -9,7 +9,7 @@ import (
 )
 
 func TestPassword(t *testing.T) {
-	const password = "very-long test password"
+	const password = "1234"
 	a, e := hashPassword(password)
 	if e != nil {
 		t.Fatal(e)
@@ -18,7 +18,7 @@ func TestPassword(t *testing.T) {
 	if e != nil || a == b || !verifyPassword(password, a) || verifyPassword("incorrect", a) || verifyPassword(password, "$argon2id$v=19$m=999999999,t=3,p=1$invalid") {
 		t.Fatal("password hashing contract")
 	}
-	if _, e := hashPassword("short"); e == nil {
+	if _, e := hashPassword("abc"); e == nil {
 		t.Fatal("accepted short password")
 	}
 }
@@ -63,5 +63,34 @@ func TestValidationAndRedaction(t *testing.T) {
 	b, e = json.Marshal(Session{TokenHash: "secret-token"})
 	if e != nil || strings.Contains(string(b), "secret-token") {
 		t.Fatal("session hash serialized")
+	}
+}
+
+func TestPasswordLength(t *testing.T) {
+	cases := []struct {
+		name     string
+		password string
+		valid    bool
+	}{
+		{"empty", "", false},
+		{"three ASCII characters", "abc", false},
+		{"four ASCII characters", "abcd", true},
+		{"three Cyrillic characters", "абв", false},
+		{"four Cyrillic characters", "абвг", true},
+		{"four emoji", "😀😀😀😀", true},
+		{"1024 ASCII bytes", strings.Repeat("a", 1024), true},
+		{"1025 ASCII bytes", strings.Repeat("a", 1025), false},
+		{"1024 Cyrillic bytes", strings.Repeat("я", 512), true},
+		{"1026 Cyrillic bytes", strings.Repeat("я", 513), false},
+		{"NUL", "abcd\x00", false},
+		{"invalid UTF-8", "abcd\xff", false},
+		{"spaces preserved", "a b ", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validatePassword(tc.password) == nil; got != tc.valid {
+				t.Errorf("validatePassword accepted=%t, want %t", got, tc.valid)
+			}
+		})
 	}
 }
