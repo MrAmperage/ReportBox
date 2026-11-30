@@ -9,13 +9,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Definition is contributed by modules via Fx group auth_permissions. Explicit
-// DefaultAdministrator grants a tenant permission to each built-in administrator.
-type Definition struct {
-	Code, Name                                  string
-	Global, DefaultAdministrator, DefaultSystem bool
-}
-
 func definitions() []Definition {
 	return []Definition{
 		{Code: "enterprise.read", Name: "Read enterprises", Global: true, DefaultSystem: true},
@@ -77,7 +70,7 @@ func (s *Service) syncCatalog(tx *gorm.DB) error {
 func (s *Service) builtinPermissions(tx *gorm.DB, r Role) error {
 	codes := []string{}
 	for c, d := range s.catalog {
-		if r.Kind == kindSystem && d.Global && d.DefaultSystem || r.Kind == kindAdministrator && !(d.Global && d.DefaultAdministrator) || (!d.Global && d.DefaultSystem) {
+		if d.grantedByDefault(r.Kind) {
 			codes = append(codes, c)
 		}
 	}

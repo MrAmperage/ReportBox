@@ -54,7 +54,15 @@ func TestPostgresLifecycle(t *testing.T) {
 	t.Setenv("AUTH_BOOTSTRAP_PASSWORD", "system long test secret")
 	t.Setenv("AUTH_COOKIE_SECURE", "false")
 	var s *Service
-	app := fx.New(fx.NopLogger, fx.Supply(&database.Database{ORM: db, SQL: pool}, slog.New(slog.NewTextHandler(io.Discard, nil))), enterprise.Module, Module, fx.Populate(&s))
+	app := fx.New(fx.NopLogger, fx.Supply(&database.Database{ORM: db, SQL: pool}, slog.New(slog.NewTextHandler(io.Discard, nil))), enterprise.Module, Module,
+		fx.Provide(fx.Annotate(func() []Definition {
+			return []Definition{
+				{Code: "test.tenant.denied", Name: "Tenant not granted by default"},
+				{Code: "test.tenant.allowed", Name: "Tenant granted by default", DefaultAdministrator: true},
+				{Code: "test.global.denied", Name: "Global not granted by default", Global: true},
+				{Code: "test.global.allowed", Name: "Global granted by default", Global: true, DefaultSystem: true},
+			}
+		}, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Populate(&s))
 	if err = app.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +73,12 @@ func TestPostgresLifecycle(t *testing.T) {
 			t.Error(e)
 		}
 	}()
-	sys, _, err := s.Login(ctx, "system", "system long test secret", "test", "test")
+	sys, systemPrincipal, err := s.Login(ctx, "system", "system long test secret", "test", "test")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !systemPrincipal.Has("test.global.allowed") || systemPrincipal.Has("test.global.denied") || systemPrincipal.Has("test.tenant.allowed") {
+		t.Fatal("system default permission policy")
 	}
 	a, err := s.CreateEnterprise(ctx, sys, enterprise.Details{Name: "A", Timezone: "UTC"})
 	if err != nil {
@@ -84,6 +95,18 @@ func TestPostgresLifecycle(t *testing.T) {
 	token, p, err := s.Login(ctx, admin.Login, "admin long test secret", "test", "test")
 	if err != nil || !p.AllowsEnterprise(a.ID, "role.create") {
 		t.Fatalf("admin login: %v", err)
+	}
+	if !p.Has("test.tenant.allowed") || p.Has("test.tenant.denied") || p.Has("test.global.allowed") || p.Has("test.global.denied") {
+		t.Fatal("administrator default permission policy")
+	}
+	var rawCodes []string
+	if err := db.Model(&Permission{}).Joins("JOIN auth_role_permissions rp ON rp.permission_id = auth_permissions.id").Where("rp.role_id = ?", p.Role.ID).Pluck("auth_permissions.code", &rawCodes).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range rawCodes {
+		if code == "test.tenant.denied" || strings.HasPrefix(code, "test.global.") || strings.HasPrefix(code, "enterprise.") {
+			t.Fatalf("unexpected persisted administrator grant: %s", code)
+		}
 	}
 	if _, err = s.ListRoles(ctx, token, b.ID, 50, 0); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cross tenant: %v", err)

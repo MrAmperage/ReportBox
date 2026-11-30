@@ -8,12 +8,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const (
-	kindSystem        = "system"
-	kindAdministrator = "administrator"
-	kindCustom        = "custom"
-)
-
 type Role struct {
 	ID           uuid.UUID              `gorm:"type:uuid;primaryKey" json:"id"`
 	EnterpriseID *uuid.UUID             `gorm:"type:uuid;uniqueIndex:auth_role_name,priority:1;index;uniqueIndex:auth_one_admin,where:kind = 'administrator'" json:"enterpriseId"`
