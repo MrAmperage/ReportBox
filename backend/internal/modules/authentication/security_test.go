@@ -2,7 +2,10 @@ package authentication
 
 import (
 	"encoding/json"
+	"errors"
+	"gorm.io/gorm/schema"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -48,7 +51,7 @@ func TestScopeAndGrants(t *testing.T) {
 	}
 }
 func TestValidationAndRedaction(t *testing.T) {
-	if v, e := normalizeLogin(" TEST.User "); e != nil || v != "test.user" {
+	if v, e := normalizeLogin(" TEST.User "); e != nil || v != "TEST.User" {
 		t.Fatal("login normalization")
 	}
 	for _, d := range []RoleDetails{{Name: "System"}, {Name: "administrator"}, {Name: "x", Permissions: []string{"a.b", "a.b"}}} {
@@ -92,5 +95,43 @@ func TestPasswordLength(t *testing.T) {
 				t.Errorf("validatePassword accepted=%t, want %t", got, tc.valid)
 			}
 		})
+	}
+}
+
+func TestLoginCase(t *testing.T) {
+	for _, input := range []string{"system", "System", "SYSTEM", "Mr.Amperage", "I_1-@.x"} {
+		if actual, err := normalizeLogin(" " + input + " "); err != nil || actual != input {
+			t.Fatalf("login case changed: %q, %v", actual, err)
+		}
+	}
+	for _, input := range []string{"ab", "abc def", "Юзер", "a\x00bc", strings.Repeat("a", 101)} {
+		if _, err := normalizeLogin(input); err == nil {
+			t.Fatalf("invalid login accepted: %q", input)
+		}
+	}
+}
+
+func TestLoginIndexes(t *testing.T) {
+	sc, err := schema.Parse(&User{}, &sync.Map{}, schema.NamingStrategy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact := sc.LookIndex("idx_auth_users_login")
+	if exact == nil || exact.Class != "UNIQUE" || len(exact.Fields) != 1 || exact.Fields[0].Expression != "" || exact.Fields[0].DBName != "login" {
+		t.Fatal("exact login unique index misconfigured")
+	}
+	if sc.LookIndex("auth_users_login_fold") != nil {
+		t.Fatal("case-insensitive login index must not exist")
+	}
+}
+func TestPasswordValidationReasons(t *testing.T) {
+	for _, tc := range []struct {
+		password string
+		reason   error
+	}{{"abc", ErrPasswordTooShort}, {strings.Repeat("a", 1025), ErrPasswordTooLong}, {"abcd\x00", ErrPasswordInvalid}} {
+		err := validatePassword(tc.password)
+		if !errors.Is(err, tc.reason) || !errors.Is(err, ErrInvalid) {
+			t.Fatal("validation reason or generic API classification changed")
+		}
 	}
 }
