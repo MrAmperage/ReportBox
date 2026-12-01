@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
-	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 )
 
 const heartbeat = 15 * time.Second
