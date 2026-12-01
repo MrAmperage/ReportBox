@@ -36,12 +36,12 @@ Go формирует DSN из параметров с URL-кодировани�
 
 Первоначальный System создаётся только при отсутствии активной системной учётной записи. После успешного входа удалить `AUTH_BOOTSTRAP_PASSWORD` из `.env` и выполнить `docker compose up -d --force-recreate reportbox`. Изменение переменной не сбрасывает существующий пароль. Пароль и cookie не публиковать. Для генерации пароля можно использовать `openssl rand -hex 24`.
 
-- UI (техническая заготовка): http://localhost:8080/
+- UI (страница входа и начальная защищённая оболочка): http://localhost:8080/
 - API: http://localhost:8080/api/status
 - Health: http://localhost:8080/health/live и /health/ready
 
 `docker compose down` сохраняет данные. `docker compose down -v` удаляет данные PostgreSQL; используйте только для одноразовой тестовой БД. PostgreSQL не публикует порт наружу. Для локальной разработки backend вне Compose задайте параметры `POSTGRES_*` в окружении процесса (Go сам `.env` не читает), обеспечьте сетевую доступность БД, например через локальный override с loopback-портом. По умолчанию Go использует `POSTGRES_HOST=localhost`. При пустом `FRONTEND_DIR` статика отключена. Angular dev server (`npm start`) проксирует API на localhost:8080.
 
-API аутентификации и управления предприятиями описан в [Authentication](docs/modules/authentication.md). Пользовательский UI пока не реализован.
+API аутентификации и управления предприятиями описан в [Authentication](docs/modules/authentication.md). Реализованы страница входа и начальная защищённая оболочка; интерфейсы управления предприятиями, ролями и пользователями ещё не реализованы. См. [AuthenticationFrontend](docs/modules/authentication-frontend.md).
 
-См. [архитектуру](docs/architecture.md), [правила](AGENTS.md) и [контекст](PROJECT_CONTEXT.md).
+См. [дизайн](docs/design/README.md), [архитектуру](docs/architecture.md), [правила](AGENTS.md) и [контекст](PROJECT_CONTEXT.md).

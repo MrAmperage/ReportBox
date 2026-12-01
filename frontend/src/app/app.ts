@@ -1,9 +1,11 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { RouterOutlet } from '@angular/router';
 
 @Component({
-  selector: 'app-root',
-  standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: '<h1>ReportBox</h1>',
+    selector: 'app-root',
+    standalone: true,
+    imports: [RouterOutlet],
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: '<router-outlet />',
 })
 export class App {}

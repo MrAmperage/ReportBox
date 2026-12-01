@@ -1,1 +1,9 @@
-{"/api/**":{"target":"http://localhost:8080"},"/health/**":{"target":"http://localhost:8080"}}
+{
+  "/api/**": {
+    "target": "http://localhost:8080",
+    "changeOrigin": false
+  },
+  "/health/**": {
+    "target": "http://localhost:8080"
+  }
+}

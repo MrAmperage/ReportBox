@@ -1,0 +1,39 @@
+<main class="login-page">
+    <app-login-background />
+    <section class="login-card" aria-labelledby="brand">
+        <header class="login-heading">
+            <h1 id="brand">REPORT <span>BOX</span></h1>
+            <p>Сервис отслеживания промышленного транспорта</p>
+        </header>
+        <form nz-form [formGroup]="form" (ngSubmit)="Submit()" nzLayout="vertical">
+            <nz-form-item>
+                <nz-form-control>
+                    <nz-input-group nzSize="large" [nzPrefix]="userIcon">
+                        <input nz-input formControlName="login" name="username" autocomplete="username" placeholder="Логин" aria-label="Логин" spellcheck="false" autocapitalize="none" />
+                    </nz-input-group>
+                    <ng-template #userIcon><nz-icon nzType="user" /></ng-template>
+                </nz-form-control>
+            </nz-form-item>
+            <nz-form-item>
+                <nz-form-control>
+                    <nz-input-group nzSize="large" [nzPrefix]="lockIcon" [nzSuffix]="visibilityIcon">
+                        <input nz-input [type]="visible() ? 'text' : 'password'" formControlName="password" name="password" autocomplete="current-password" placeholder="Пароль" aria-label="Пароль" />
+                    </nz-input-group>
+                    <ng-template #lockIcon><nz-icon nzType="lock" /></ng-template>
+                    <ng-template #visibilityIcon>
+                        <button type="button" class="visibility" (click)="visible.set(!visible())" [attr.aria-label]="visible() ? 'Скрыть пароль' : 'Показать пароль'" [attr.aria-pressed]="visible()">
+                            <nz-icon [nzType]="visible() ? 'eye' : 'eye-invisible'" />
+                        </button>
+                    </ng-template>
+                </nz-form-control>
+            </nz-form-item>
+            <div class="remember"><label nz-checkbox formControlName="rememberMe">Запомнить меня</label></div>
+            @if (error()) {
+                <nz-alert class="login-alert" nzType="error" [nzMessage]="error()" nzShowIcon />
+            } @else if (auth.State() === 'unavailable') {
+                <nz-alert class="login-alert" nzType="warning" nzMessage="Не удалось проверить или завершить сессию. Попробуйте войти снова." nzShowIcon />
+            }
+            <button nz-button nzType="primary" nzSize="large" nzBlock [nzLoading]="pending()" type="submit" class="login-submit">Войти</button>
+        </form>
+    </section>
+</main>
