@@ -1,0 +1,38 @@
+<section class="page">
+    <header class="heading"><div><h1>Роли и полномочия</h1><p>Управление доступом пользователей организации</p></div>
+        @if (has('role.create')) {<button nz-button nzType="primary" (click)="open('create')"><nz-icon nzType="plus" /> Создать роль</button>}
+    </header>
+    <div class="toolbar"><input nz-input placeholder="Поиск по наименованию или описанию" aria-label="Поиск ролей" [ngModel]="query()" (ngModelChange)="search($event)" />
+        <nz-select [ngModel]="filter()" (ngModelChange)="status($event)" aria-label="Тип роли"><nz-option nzValue="all" nzLabel="Все типы"/><nz-option nzValue="custom" nzLabel="Пользовательские"/><nz-option nzValue="administrator" nzLabel="Встроенные"/></nz-select>
+        <span class="spacer"></span><button nz-button (click)="data.reset()">Обновить</button>
+    </div>
+    @if (success()) {<nz-alert class="notice" nzType="success" nzShowIcon nzCloseable [nzMessage]="success()" (nzOnClose)="success.set('')" />}
+    <app-recycle-view label="Роли" [headers]="['Наименование','Тип','Полномочия']" columns="minmax(180px,2fr) minmax(140px,1fr) minmax(100px,.7fr) 76px" [rows]="rows()" [busy]="data.busy()" [done]="data.done()" [error]="data.error()"
+        [empty]="query()||filter()!=='all'?'Нет совпадений':'Роли не найдены'" (near)="data.nearEnd($event)" (retry)="data.retry()" (chosen)="action($event)" />
+</section>
+@if (editor(); as e) {
+    <nz-modal [nzVisible]="true" [nzCentered]="true" [nzWidth]="560" [nzTitle]="e.kind==='view'?'Полномочия роли':e.kind==='delete'?'Удаление роли':e.kind==='create'?'Создание роли':'Редактирование роли'"
+        [nzOkText]="e.kind==='view'?'Закрыть':e.kind==='delete'?'Удалить':e.kind==='create'?'Создать':'Сохранить'" [nzCancelText]="e.kind==='view'?null:'Отмена'" [nzOkLoading]="saving()" [nzOkDanger]="e.kind==='delete'" [nzMaskClosable]="false" [nzKeyboard]="!saving()" [nzClosable]="!saving()" [nzCancelDisabled]="saving()" (nzOnCancel)="close()" (nzOnOk)="submit()">
+        <ng-container *nzModalContent>
+            <div class="modal-form">
+                @if(e.kind==='view') {
+                    <strong>{{ e.target?.kind==='administrator'?'Администратор':e.target?.name }}</strong>
+                    <app-recycle-view label="Полномочия роли" [headers]="['Полномочие']" columns="minmax(0,1fr)" [rows]="viewedPermissions()" [done]="true" [showActions]="false" height="256px" empty="Нет назначенных полномочий" />
+                } @else if(e.kind==='delete') {
+                    <p>Удалить роль «{{e.target?.name}}»? Если роль назначена пользователям, сервер не позволит её удалить.</p>
+                } @else {
+                    <div class="field"><label for="role-name">Наименование <span class="required">*</span></label><input id="role-name" nz-input [(ngModel)]="draft.name" maxlength="100" [disabled]="saving()" /></div>
+                    <div class="field"><label for="role-description">Описание</label><textarea id="role-description" nz-input [(ngModel)]="draft.description" rows="4" maxlength="2000" [disabled]="saving()"></textarea></div>
+                    @if (has('role.permissions.manage')) {
+                        <div class="field"><label for="role-permissions">Полномочия</label><nz-select nzId="role-permissions" nzMode="multiple" nzShowSearch [nzOptions]="permissionOptions()" [nzMaxTagCount]="3" [nzLoading]="permissions.busy()" [nzDisabled]="saving()||!permissions.done()" [(ngModel)]="draft.permissions" nzPlaceHolder="Выберите полномочия" />
+                            @if (permissions.error()) {<nz-alert nzType="error" nzShowIcon [nzMessage]="permissions.error()" /><button nz-button (click)="permissions.retry()">Повторить</button>}
+                            <span class="hint">Можно назначать только доступные вам полномочия.</span>
+                        </div>
+                    } @else {<p class="hint">Роль будет создана без полномочий.</p>}
+                    @if(e.kind==='edit'){<p class="hint">Изменение полномочий влияет на доступ пользователей этой роли.</p>}
+                }
+                @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()" />}
+            </div>
+        </ng-container>
+    </nz-modal>
+}

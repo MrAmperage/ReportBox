@@ -27,6 +27,9 @@ UI: http://localhost:8080/ · API: `/api/status` · Health: `/health/live`, `/he
 | [Enterprise](docs/modules/enterprise.md) | Модель предприятия и внутренний API |
 | [Authentication](docs/modules/authentication.md) | Полномочия, сессии и REST API |
 | [AuthenticationFrontend](docs/modules/authentication-frontend.md) | Авторизация в Angular |
+| [Workspace](docs/modules/workspace.md) | Защищённая оболочка и навигация |
+| [DataStore](docs/modules/data-store.md) | Ленивые источники данных и RecycleView |
+| [EnterpriseFrontend](docs/modules/enterprise-frontend.md) | Управление организациями, пользователями и ролями |
 | [Events](docs/modules/events.md) | Event Bus и SSE |
 | [Дизайн](docs/design/README.md) | Правила интерфейсов, тексты и макеты |
 | [Будущие модули](docs/planned-modules.md) | План и открытые вопросы |

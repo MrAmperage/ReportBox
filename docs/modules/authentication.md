@@ -1,6 +1,6 @@
 # Authentication
 
-Backend-модуль `backend/internal/modules/authentication`. Отвечает за пользователей, роли, разрешения, серверные сессии и защищённые операции управления предприятиями. Enterprise по-прежнему владеет предприятиями. Страница входа и минимальная защищённая оболочка реализованы в Angular; административный UI пока отсутствует.
+Backend-модуль `backend/internal/modules/authentication`. Отвечает за пользователей, роли, разрешения, серверные сессии и защищённые операции управления предприятиями. Enterprise по-прежнему владеет предприятиями. Frontend-контракты: [AuthenticationFrontend](authentication-frontend.md) и [EnterpriseFrontend](enterprise-frontend.md).
 
 ## Модель данных
 

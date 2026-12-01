@@ -161,6 +161,26 @@ export class AuthenticationService {
             }
         });
     }
+    /** The password endpoint can return 401 for a wrong old password as well as an expired session.
+     * Serialize cookie mutations; do not let the generic interceptor misclassify that response.
+     */
+    ChangePassword(oldPassword: string, newPassword: string): Promise<void> {
+        const requestedEpoch = this.Epoch;
+        return this.enqueue(async () => {
+            if (this.disposed || requestedEpoch !== this.Epoch || !this.IsAuthenticated()) throw new Error('Authentication scope changed');
+            try {
+                await firstValueFrom(this.http.post<void>('/api/auth/change-password', {oldPassword, newPassword}, {context: this.context()}).pipe(timeout(15000)));
+                if (requestedEpoch === this.Epoch && !this.disposed) {
+                    this.invalidate('anonymous');
+                    this.announce();
+                    void this.router.navigateByUrl('/login', {replaceUrl:true});
+                }
+            } catch (error) {
+                if (requestedEpoch === this.Epoch && !this.disposed && error instanceof HttpErrorResponse && error.status === 401) await this.readSession(true);
+                throw error;
+            }
+        });
+    }
     Unauthorized(epoch: number): void {
         if (epoch !== this.generation() || this.status() !== 'authenticated') return;
         this.invalidate('initializing');
