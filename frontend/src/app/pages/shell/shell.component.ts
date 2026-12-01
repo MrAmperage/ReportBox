@@ -1,25 +1,56 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { NzButtonModule } from 'ng-zorro-antd/button';
-import { NzIconModule } from 'ng-zorro-antd/icon';
+import { DataStoreRegistry } from '../../services/data-store/data-store';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
+import { map } from 'rxjs';
+import { NzLayoutModule } from 'ng-zorro-antd/layout';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { AuthenticationService } from '../../services/authentication/authentication.service';
+import { findSection, firstSection, visibleNavigation } from '../../navigation/navigation';
+import { NAVIGATION } from '../../navigation/navigation.registry';
+import { WorkspaceHeaderComponent } from './workspace-header.component';
+import { WorkspaceSidebarComponent } from './workspace-sidebar.component';
+import { WorkspaceSectionComponent } from './workspace-section.component';
 
 @Component({
     standalone: true,
     selector: 'app-session-workspace',
-    imports: [NzButtonModule, NzIconModule, NzSpinModule],
+    providers: [DataStoreRegistry],
+    imports: [NzLayoutModule, NzSpinModule, WorkspaceHeaderComponent, WorkspaceSidebarComponent, WorkspaceSectionComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    template: `
-        @if (auth.Principal(); as principal) {
-            <header><strong>REPORT <span>BOX</span></strong><div>{{ principal.user.login }} <button nz-button nzType="default" [nzLoading]="pending()" (click)="Logout()"><nz-icon nzType="logout" /> Выйти</button></div></header>
-            <main><p>Вы вошли в систему.</p></main>
-        } @else { <div class="loading"><nz-spin nzSimple /></div> }
-    `,
-    styles: [`:host{display:block;min-height:100vh;background:#f5f7fa}header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 24px;background:#fff;border-bottom:1px solid #e5e7eb}header strong{font-size:20px;color:var(--reportbox-ink)}header strong span{color:var(--reportbox-blue)}header div{display:flex;align-items:center;gap:16px}main{padding:24px}.loading{min-height:100vh;display:grid;place-items:center}`],
+    templateUrl: './shell.component.html',
+    styleUrl: './shell.component.css',
 })
 export class SessionWorkspaceComponent {
     readonly auth = inject(AuthenticationService);
+    private readonly route = inject(ActivatedRoute);
+    private readonly media = inject(DOCUMENT).defaultView?.matchMedia('(max-width: 767px)');
+    readonly mobile = signal(this.media?.matches ?? false);
+    readonly collapsed = signal(this.mobile());
     readonly pending = signal(false);
+    private readonly header = viewChild(WorkspaceHeaderComponent);
+    readonly nodes = computed(() => visibleNavigation(NAVIGATION, this.auth.Principal()));
+    readonly requestedRoute = toSignal(this.route.paramMap.pipe(map(params => params.get('section'))), { initialValue: this.route.snapshot.paramMap.get('section') });
+    readonly activeSection = computed(() => {
+        const route = this.requestedRoute();
+        const nodes = this.nodes();
+        return route === null ? firstSection(nodes) : findSection(nodes, route);
+    });
+    readonly selectedRoute = computed(() => this.activeSection()?.route ?? null);
+    readonly activeSections = computed(() => { const section = this.activeSection(); return section ? [section] : []; });
+    constructor() {
+        const change = (event: MediaQueryListEvent) => { this.mobile.set(event.matches); this.collapsed.set(event.matches); };
+        this.media?.addEventListener('change', change);
+        inject(DestroyRef).onDestroy(() => this.media?.removeEventListener('change', change));
+    }
+    ToggleNavigation(): void { this.collapsed.update(value => !value); }
+    CloseMobileNavigation(): void {
+        if (this.mobile() && !this.collapsed()) {
+            this.collapsed.set(true);
+            this.header()?.FocusNavigationToggle();
+        }
+    }
     async Logout(): Promise<void> {
         if (this.pending()) return;
         this.pending.set(true);
@@ -29,7 +60,7 @@ export class SessionWorkspaceComponent {
 }
 
 /** The track key forces destruction even when the router stays on the same URL.
- * Future tenant data services belong in SessionWorkspaceComponent.providers,
+ * Tenant data services belong in SessionWorkspaceComponent.providers,
  * and async work must be canceled on SessionInvalidated$ or destruction.
  */
 @Component({
@@ -40,11 +71,9 @@ export class SessionWorkspaceComponent {
         @for (epoch of auth.ActiveScope(); track epoch) {
             <app-session-workspace />
         } @empty {
-            <div class="loading"><nz-spin nzSimple /></div>
+            <div class="loading" role="status" aria-label="Проверка входа"><nz-spin nzSimple /></div>
         }
     `,
     styles: [`:host{display:block;min-height:100vh;background:#f5f7fa}.loading{min-height:100vh;display:grid;place-items:center}`],
 })
-export class ShellComponent {
-    readonly auth = inject(AuthenticationService);
-}
+export class ShellComponent { readonly auth = inject(AuthenticationService); }

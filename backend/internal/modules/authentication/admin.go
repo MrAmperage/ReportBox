@@ -71,7 +71,7 @@ func scopedUser(tx *gorm.DB, eid, id uuid.UUID) (User, error) {
 	return u, missing(err)
 }
 
-// roleViews loads grants for an already authorized, scoped set of roles in one query.
+// roleViews loads grants for an already authorized, scoped set of roles in bounded batches.
 // Keep the input order, empty slices and the same catalog filtering as single-role reads.
 func (s *Service) roleViews(tx *gorm.DB, roles []Role) ([]RoleView, error) {
 	out := make([]RoleView, len(roles))
@@ -89,21 +89,25 @@ func (s *Service) roleViews(tx *gorm.DB, roles []Role) ([]RoleView, error) {
 		RoleID uuid.UUID
 		Code   string
 	}
-	if err := tx.Table("auth_role_permissions AS rp").
-		Select("rp.role_id, p.code").
-		Joins("JOIN auth_permissions AS p ON p.id = rp.permission_id").
-		Where("rp.role_id IN ?", ids).
-		Order("rp.role_id, p.code").Scan(&grants).Error; err != nil {
-		return nil, err
-	}
-	for _, grant := range grants {
-		i, ok := positions[grant.RoleID]
-		if !ok {
-			continue
+	for start := 0; start < len(ids); start += 1000 {
+		end := min(start+1000, len(ids))
+		grants = grants[:0]
+		if err := tx.Table("auth_role_permissions AS rp").
+			Select("rp.role_id, p.code").
+			Joins("JOIN auth_permissions AS p ON p.id = rp.permission_id").
+			Where("rp.role_id IN ?", ids[start:end]).
+			Order("rp.role_id, p.code").Scan(&grants).Error; err != nil {
+			return nil, err
 		}
-		d, ok := s.catalog[grant.Code]
-		if ok && d.Global == (out[i].Kind == kindSystem) {
-			out[i].Permissions = append(out[i].Permissions, grant.Code)
+		for _, grant := range grants {
+			i, ok := positions[grant.RoleID]
+			if !ok {
+				continue
+			}
+			d, ok := s.catalog[grant.Code]
+			if ok && d.Global == (out[i].Kind == kindSystem) {
+				out[i].Permissions = append(out[i].Permissions, grant.Code)
+			}
 		}
 	}
 	return out, nil
@@ -158,7 +162,7 @@ func conflict(err error) error {
 	return err
 }
 func (s *Service) ListRoles(ctx context.Context, token string, eid uuid.UUID, limit, offset int) ([]RoleView, error) {
-	if !validPage(limit, offset) {
+	if !(limit == -1 && offset == 0) && !validPage(limit, offset) {
 		return nil, ErrInvalid
 	}
 	out := []RoleView{}
@@ -167,7 +171,11 @@ func (s *Service) ListRoles(ctx context.Context, token string, eid uuid.UUID, li
 			return err
 		}
 		var rows []Role
-		if err := tx.Where("enterprise_id = ?", eid).Order("name_key,id").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		q := tx.Where("enterprise_id = ?", eid).Order("name_key,id")
+		if limit != -1 {
+			q = q.Limit(limit).Offset(offset)
+		}
+		if err := q.Find(&rows).Error; err != nil {
 			return err
 		}
 		views, err := s.roleViews(tx, rows)
@@ -296,7 +304,7 @@ func (s *Service) DeleteRole(ctx context.Context, token string, eid, id uuid.UUI
 	return err
 }
 func (s *Service) ListUsers(ctx context.Context, token string, eid uuid.UUID, limit, offset int) ([]User, error) {
-	if !validPage(limit, offset) {
+	if !(limit == -1 && offset == 0) && !validPage(limit, offset) {
 		return nil, ErrInvalid
 	}
 	out := []User{}
@@ -310,7 +318,10 @@ func (s *Service) ListUsers(ctx context.Context, token string, eid uuid.UUID, li
 		} else if err := requireTenant(p, eid, "user.read"); err != nil {
 			return err
 		}
-		return q.Order("login,id").Limit(limit).Offset(offset).Find(&out).Error
+		if limit != -1 {
+			q = q.Limit(limit).Offset(offset)
+		}
+		return q.Order("login,id").Find(&out).Error
 	})
 	return out, err
 }
@@ -392,7 +403,9 @@ func (s *Service) CreateUser(ctx context.Context, token string, eid uuid.UUID, d
 		return User{}, err
 	}
 	var out User
+	var administrator bool
 	err = s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+		administrator = p.Role.Kind == kindSystem
 		r, err := s.targetRole(tx, p, eid, v.RoleID, "user.create")
 		if err != nil {
 			return err
@@ -408,7 +421,7 @@ func (s *Service) CreateUser(ctx context.Context, token string, eid uuid.UUID, d
 		return conflict(tx.Create(&out).Error)
 	})
 	if err == nil {
-		s.publish("user.created", eid, out.ID)
+		s.publishUserChange("user.created", eid, out.ID, administrator)
 	}
 	return out, err
 }
@@ -418,7 +431,9 @@ func (s *Service) UpdateUser(ctx context.Context, token string, eid, id uuid.UUI
 		return User{}, err
 	}
 	var out User
+	var administrator bool
 	err = s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+		administrator = p.Role.Kind == kindSystem
 		u, err := s.manageableUser(tx, p, eid, id, "user.update")
 		if err != nil {
 			return err
@@ -438,12 +453,14 @@ func (s *Service) UpdateUser(ctx context.Context, token string, eid, id uuid.UUI
 	})
 	if err == nil {
 		s.access.invalidate(accessChange{UserID: id})
-		s.publish("user.updated", eid, id)
+		s.publishUserChange("user.updated", eid, id, administrator)
 	}
 	return out, err
 }
 func (s *Service) SetUserActive(ctx context.Context, token string, eid, id uuid.UUID, active bool) error {
+	var administrator bool
 	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+		administrator = p.Role.Kind == kindSystem
 		u, err := s.manageableUser(tx, p, eid, id, "user.deactivate")
 		if err != nil {
 			return err
@@ -460,7 +477,7 @@ func (s *Service) SetUserActive(ctx context.Context, token string, eid, id uuid.
 		if !active {
 			s.access.invalidate(accessChange{UserID: id})
 		}
-		s.publish("user.activity.changed", eid, id)
+		s.publishUserChange("user.activity.changed", eid, id, administrator)
 	}
 	return err
 }
@@ -596,3 +613,36 @@ func (s *Service) SetEnterpriseActive(ctx context.Context, token string, id uuid
 
 // Avoid accidental unlimited queries when used outside HTTP.
 func validPage(limit, offset int) bool { return limit >= 1 && limit <= 200 && offset >= 0 }
+
+// Point reads share the same authorization and scope as the list endpoint.
+func (s *Service) GetRole(ctx context.Context, token string, eid, id uuid.UUID) (RoleView, error) {
+	var out RoleView
+	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+		if err := requireTenant(p, eid, "role.read"); err != nil {
+			return err
+		}
+		role, err := scopedRole(tx, eid, id)
+		if err != nil {
+			return err
+		}
+		out, err = s.roleView(tx, role)
+		return err
+	})
+	return out, err
+}
+func (s *Service) GetUser(ctx context.Context, token string, eid, id uuid.UUID) (User, error) {
+	var out User
+	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+		q := tx.Where("enterprise_id = ? AND id = ?", eid, id)
+		if p.Role.Kind == kindSystem {
+			if err := requireGlobal(p, "enterprise.admin.manage"); err != nil {
+				return err
+			}
+			q = q.Where("role_id IN (SELECT id FROM auth_roles WHERE enterprise_id = ? AND kind = ?)", eid, kindAdministrator)
+		} else if err := requireTenant(p, eid, "user.read"); err != nil {
+			return err
+		}
+		return missing(q.Take(&out).Error)
+	})
+	return out, err
+}

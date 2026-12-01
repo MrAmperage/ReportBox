@@ -30,7 +30,7 @@
 | Activate(ctx, id) | Устанавливает IsActive=true |
 | Deactivate(ctx, id) | Устанавливает IsActive=false |
 
-`ListOptions`: Limit по умолчанию 50, максимум 200; Offset >= 0; IsActive=nil — все нескрытые предприятия. Сортировка по created_at, id. Пустой результат — пустой срез. Soft-deleted строки исключаются GORM по умолчанию. Обновления используют UPDATE RETURNING, не upsert. Ошибки домена: `ErrInvalidInput`, `ErrNotFound` (проверка через errors.Is); ошибки БД возвращаются вызывающему коду.
+`ListOptions`: `All=true` возвращает полный список (Limit/Offset должны быть нулевыми); иначе Limit по умолчанию 50, максимум 200; Offset >= 0; IsActive=nil — все нескрытые предприятия. Сортировка по created_at, id. Пустой результат — пустой срез. Soft-deleted строки исключаются GORM по умолчанию. Обновления используют UPDATE RETURNING, не upsert. Ошибки домена: `ErrInvalidInput`, `ErrNotFound` (проверка через errors.Is); ошибки БД возвращаются вызывающему коду.
 
 ## Интеграция и безопасность
 

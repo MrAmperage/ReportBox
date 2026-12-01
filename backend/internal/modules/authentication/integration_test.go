@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -130,6 +131,26 @@ func TestPostgresLifecycle(t *testing.T) {
 	if admin.Login != "Admin.A" {
 		t.Fatal("account creation changed the login case")
 	}
+	// Only the successful System administrator mutation produces the separate global notification.
+	adminEventSeen := false
+adminDrain:
+	for {
+		select {
+		case ev := <-subscription.Events():
+			if ev.Type == "enterprise.admin.changed" {
+				var data entityChanged
+				if ev.Scope.EnterpriseID != a.ID.String() || json.Unmarshal([]byte(ev.Data), &data) != nil || data.ID != admin.ID {
+					t.Fatalf("wrong administrator notification: %+v", ev)
+				}
+				adminEventSeen = true
+			}
+		default:
+			break adminDrain
+		}
+	}
+	if !adminEventSeen {
+		t.Fatal("missing administrator notification")
+	}
 	otherAdmin, e := s.CreateUser(ctx, sys, b.ID, CreateUserDetails{UserDetails: UserDetails{Login: "ADMIN.A"}, Password: "other test secret"})
 	if e != nil || otherAdmin.ID == admin.ID || otherAdmin.Login != "ADMIN.A" {
 		t.Fatalf("case-distinct account creation: %v", e)
@@ -228,6 +249,39 @@ drain:
 	u, err := s.CreateUser(ctx, token, a.ID, CreateUserDetails{UserDetails: UserDetails{Login: "dispatch.a", RoleID: role.ID}, Password: "dispatch long test secret"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v, e := s.GetUser(ctx, sys, a.ID, admin.ID); e != nil || v.ID != admin.ID {
+		t.Fatalf("System admin point read: %v", e)
+	}
+	if _, e := s.GetUser(ctx, sys, a.ID, u.ID); !errors.Is(e, ErrNotFound) {
+		t.Fatalf("System read ordinary user: %v", e)
+	}
+	if _, e := s.GetUser(ctx, token, b.ID, otherAdmin.ID); !errors.Is(e, ErrForbidden) {
+		t.Fatalf("cross tenant point read: %v", e)
+	}
+	if v, e := s.GetUser(ctx, token, a.ID, u.ID); e != nil || v.ID != u.ID {
+		t.Fatalf("tenant point read: %v", e)
+	}
+	if v, e := s.GetRole(ctx, token, a.ID, role.ID); e != nil || v.ID != role.ID || len(v.Permissions) != 1 {
+		t.Fatalf("role point read: %v", e)
+	}
+	if _, e := s.GetRole(ctx, sys, a.ID, role.ID); !errors.Is(e, ErrForbidden) {
+		t.Fatalf("System role point read: %v", e)
+	}
+	if _, e := s.GetRole(ctx, token, b.ID, role.ID); !errors.Is(e, ErrForbidden) {
+		t.Fatalf("cross tenant role read: %v", e)
+	}
+	// Tenant mutations must never emit a System administrator notification.
+tenantDrain:
+	for {
+		select {
+		case ev := <-subscription.Events():
+			if ev.Type == "enterprise.admin.changed" {
+				t.Fatalf("ordinary user leaked to System: %+v", ev)
+			}
+		default:
+			break tenantDrain
+		}
 	}
 	ut, _, err := s.Login(ctx, u.Login, "dispatch long test secret", "test", "test")
 	if err != nil {
@@ -340,10 +394,12 @@ drain:
 	if e := ChangeSystemLogin(ctx, db, target, "aDmIn.A"); e != nil {
 		t.Fatalf("CLI rejected case-distinct login: %v", e)
 	}
-	if _, principal, e := s.Login(ctx, "aDmIn.A", "new test recovery secret", "recovery", "test"); e != nil || principal.User.ID != systemPrincipal.User.ID {
+	newSystemToken, principal, e := s.Login(ctx, "aDmIn.A", "new test recovery secret", "recovery", "test")
+	if e != nil || principal.User.ID != systemPrincipal.User.ID {
 		t.Fatalf("CLI case-distinct rename identity: %v", e)
 	}
-	if _, principal, e := s.Login(ctx, "Admin.A", "admin long test secret", "test-other", "test"); e != nil || principal.User.ID != admin.ID {
+	newAdminToken, principal, e := s.Login(ctx, "Admin.A", "admin long test secret", "test-other", "test")
+	if e != nil || principal.User.ID != admin.ID {
 		t.Fatalf("CLI rename affected tenant login: %v", e)
 	}
 	// Never select one of several global accounts implicitly, even for case variants.
@@ -360,4 +416,37 @@ drain:
 	if selected, e := FindSystemAccount(ctx, db, "aDmIn.A"); e != nil || selected.ID != systemPrincipal.User.ID {
 		t.Fatalf("case-distinct recovery selector: %v", e)
 	}
+	// A complete dictionary must not truncate at the former 200-row maximum.
+	// These synthetic fixtures live exclusively inside the disposable test schema.
+	var orgs []enterprise.Enterprise
+	var users []User
+	var extraRoles []Role
+	for i := 0; i < 205; i++ {
+		key := fmt.Sprintf("bulk-%03d", i)
+		orgs = append(orgs, enterprise.Enterprise{ID: uuid.New(), Name: key, Timezone: "UTC", IsActive: true})
+		extraRoles = append(extraRoles, Role{ID: uuid.New(), EnterpriseID: &a.ID, Name: key, NameKey: key, Kind: kindCustom})
+		users = append(users, User{ID: uuid.New(), EnterpriseID: &a.ID, RoleID: role.ID, Login: key, PasswordHash: admin.PasswordHash, IsActive: true})
+	}
+	if e := db.CreateInBatches(&orgs, 100).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := db.CreateInBatches(&extraRoles, 100).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := db.CreateInBatches(&users, 100).Error; e != nil {
+		t.Fatal(e)
+	}
+	if rows, e := s.ListEnterprises(ctx, newSystemToken, enterprise.ListOptions{All: true}); e != nil || len(rows) < 205 {
+		t.Fatalf("full enterprises: %d %v", len(rows), e)
+	}
+	if rows, e := s.ListUsers(ctx, newAdminToken, a.ID, -1, 0); e != nil || len(rows) < 205 {
+		t.Fatalf("full users: %d %v", len(rows), e)
+	}
+	if rows, e := s.ListUsers(ctx, newSystemToken, a.ID, -1, 0); e != nil || len(rows) != 1 || rows[0].ID != admin.ID {
+		t.Fatalf("System administrator scope: %d %v", len(rows), e)
+	}
+	if rows, e := s.ListRoles(ctx, newAdminToken, a.ID, -1, 0); e != nil || len(rows) < 205 {
+		t.Fatalf("full roles: %d %v", len(rows), e)
+	}
+
 }

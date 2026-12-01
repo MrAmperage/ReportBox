@@ -73,3 +73,34 @@ func TestPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestAdministratorNotificationPolicy(t *testing.T) {
+	eid, id := uuid.NewString(), uuid.NewString()
+	e := events.Event{Type: "enterprise.admin.changed", Scope: events.Scope{EnterpriseID: eid}, Data: `{"id":"` + id + `","enterpriseId":"forged","passwordHash":"secret"}`}
+	sys := audience{system: true, grants: map[string]bool{"enterprise.admin.manage": true, "user.read": true}}
+	if !sys.allows(e) {
+		t.Fatal("system admin notification denied")
+	}
+	if (audience{system: true, grants: map[string]bool{"enterprise.read": true}}).allows(e) {
+		t.Fatal("wrong global permission")
+	}
+	if (audience{enterpriseID: eid, grants: map[string]bool{"enterprise.admin.manage": true}}).allows(e) {
+		t.Fatal("tenant received system event")
+	}
+	data, ok := project(e)
+	if !ok || string(data) != `{"id":"`+id+`","enterpriseId":"`+eid+`"}` {
+		t.Fatalf("projection: %s %t", data, ok)
+	}
+	e.Type = "user.updated"
+	if sys.allows(e) {
+		t.Fatal("system received tenant user event")
+	}
+	e.Type = "enterprise.admin.changed"
+	e.Scope.EnterpriseID = ""
+	if sys.allows(e) {
+		t.Fatal("missing scope accepted")
+	}
+	if _, ok := project(e); ok {
+		t.Fatal("missing scope projected")
+	}
+}

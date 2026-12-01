@@ -1,0 +1,35 @@
+import { HttpClient } from '@angular/common/http';
+import { DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable, timeout, takeUntil } from 'rxjs';
+import { AuthenticationService } from '../../services/authentication/authentication.service';
+import { userErrorMessage } from '../../services/user-messages/user-error-message';
+import { DataStoreConnection, DataStoreRegistry, type DataStoreSource } from '../../services/data-store/data-store';
+import type { Identified } from '../../services/data-store/entity-state';
+
+/** Page-specific editing state; entity lists live in session DataStore. */
+export class ManagementBase {
+    protected readonly http = inject(HttpClient);
+    protected readonly owner = inject(DestroyRef);
+    protected readonly auth = inject(AuthenticationService);
+    private readonly registry = inject(DataStoreRegistry);
+    readonly principal = this.auth.Principal;
+    readonly saving = signal(false);
+    readonly formError = signal('');
+    readonly success = signal('');
+    readonly query = signal('');
+    has(code: string): boolean { return this.principal()?.permissions.includes(code) ?? false; }
+    list<T extends Identified>(source: () => DataStoreSource | null): DataStoreConnection<T> {
+        return new DataStoreConnection<T>(this.registry, source);
+    }
+    mutate(request: Observable<unknown>, onSuccess: (result: unknown) => void, message: string): void {
+        if (this.saving()) return;
+        this.saving.set(true); this.formError.set(''); this.success.set('');
+        const epoch = this.auth.Epoch;
+        request.pipe(timeout(15000), takeUntil(this.auth.SessionInvalidated$), takeUntilDestroyed(this.owner)).subscribe({
+            next: result => { if (epoch === this.auth.Epoch) { this.success.set(message); onSuccess(result); } },
+            error: error => { this.saving.set(false); this.formError.set(userErrorMessage(error, 'mutation')); },
+            complete: () => this.saving.set(false),
+        });
+    }
+}

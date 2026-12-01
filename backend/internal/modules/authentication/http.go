@@ -137,6 +137,9 @@ func idParam(r *http.Request, key string) (uuid.UUID, error) {
 }
 func pagination(r *http.Request) (int, int, error) {
 	q := r.URL.Query()
+	if !q.Has("limit") && !q.Has("offset") {
+		return -1, 0, nil
+	}
 	limit, offset := 50, 0
 	var err error
 	if v := q.Get("limit"); v != "" {
@@ -267,10 +270,12 @@ func (s *Service) registerRoutes(r chi.Router) {
 			r.Patch("/activity", s.enterpriseActivityHTTP)
 			r.Get("/permissions", s.permissionsHTTP)
 			r.Get("/roles", s.rolesHTTP)
+			r.Get("/roles/{id}", s.roleHTTP)
 			r.Post("/roles", s.createRoleHTTP)
 			r.Put("/roles/{id}", s.updateRoleHTTP)
 			r.Delete("/roles/{id}", s.deleteRoleHTTP)
 			r.Get("/users", s.usersHTTP)
+			r.Get("/users/{id}", s.userHTTP)
 			r.Post("/users", s.createUserHTTP)
 			r.Put("/users/{id}", s.updateUserHTTP)
 			r.Patch("/users/{id}/activity", s.userActivityHTTP)
@@ -285,6 +290,9 @@ func (s *Service) listEnterprisesHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := enterprise.ListOptions{Limit: l, Offset: o}
+	if l == -1 {
+		opts = enterprise.ListOptions{All: true}
+	}
 	if v := r.URL.Query().Get("isActive"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -480,4 +488,23 @@ func ids(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 	}
 	id, err := idParam(r, "id")
 	return eid, id, err
+}
+
+func (s *Service) roleHTTP(w http.ResponseWriter, r *http.Request) {
+	eid, id, err := ids(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	v, err := s.GetRole(r.Context(), requestToken(r), eid, id)
+	reply(w, 200, v, err)
+}
+func (s *Service) userHTTP(w http.ResponseWriter, r *http.Request) {
+	eid, id, err := ids(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	v, err := s.GetUser(r.Context(), requestToken(r), eid, id)
+	reply(w, 200, v, err)
 }

@@ -13,6 +13,7 @@ type policy struct {
 }
 
 var policies = map[string]policy{
+	"enterprise.admin.changed":    {"enterprise.admin.manage", true},
 	"enterprise.created":          {"enterprise.read", true},
 	"enterprise.updated":          {"enterprise.read", true},
 	"enterprise.activity.changed": {"enterprise.read", true},
@@ -53,6 +54,10 @@ func (a audience) allows(e events.Event) bool {
 	if e.Scope.UserID != "" && e.Scope.UserID != a.userID {
 		return false
 	}
+	if e.Type == "enterprise.admin.changed" {
+		eid, err := uuid.Parse(e.Scope.EnterpriseID)
+		return a.system && a.enterpriseID == "" && err == nil && eid != uuid.Nil
+	}
 	if rule.global {
 		return a.system && a.enterpriseID == "" && e.Scope.EnterpriseID == ""
 	}
@@ -61,7 +66,8 @@ func (a audience) allows(e events.Event) bool {
 
 // Public DTO, intentionally not the original payload. Extend explicitly for new event types.
 type publicChange struct {
-	ID uuid.UUID `json:"id"`
+	ID           uuid.UUID `json:"id"`
+	EnterpriseID string    `json:"enterpriseId,omitempty"`
 }
 
 func project(e events.Event) ([]byte, bool) {
@@ -71,6 +77,15 @@ func project(e events.Event) ([]byte, bool) {
 	var d publicChange
 	if json.Unmarshal([]byte(e.Data), &d) != nil || d.ID == uuid.Nil {
 		return nil, false
+	}
+	// Discard any payload-supplied scope; only the trusted bus envelope may supply it.
+	d.EnterpriseID = ""
+	if e.Type == "enterprise.admin.changed" {
+		eid, err := uuid.Parse(e.Scope.EnterpriseID)
+		if err != nil || eid == uuid.Nil {
+			return nil, false
+		}
+		d.EnterpriseID = eid.String()
 	}
 	data, err := json.Marshal(d)
 	return data, err == nil

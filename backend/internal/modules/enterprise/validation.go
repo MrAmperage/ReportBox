@@ -34,15 +34,22 @@ func normalizeDetails(d Details) (Details, error) {
 	return d, nil
 }
 
-// ListOptions specifies offset pagination and an optional activity filter.
+// ListOptions supports a complete dictionary or explicit offset pagination.
 // A nil IsActive includes both active and inactive enterprises.
 type ListOptions struct {
+	All      bool
 	Limit    int
 	Offset   int
 	IsActive *bool
 }
 
 func normalizeList(o ListOptions) (ListOptions, error) {
+	if o.All {
+		if o.Limit != 0 || o.Offset != 0 {
+			return ListOptions{}, fmt.Errorf("%w: all conflicts with pagination", ErrInvalidInput)
+		}
+		return o, nil
+	}
 	if o.Limit == 0 {
 		o.Limit = 50
 	}
