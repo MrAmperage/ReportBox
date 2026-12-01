@@ -29,9 +29,11 @@ type Database struct {
 	SQL *sql.DB
 }
 
-func New(p Params) (*Database, error) {
+// Open connects the driver without starting the application or migrating tables.
+// The caller owns the SQL pool. Use Ping with a bounded context before use.
+func Open(c config.DatabaseConfig) (*Database, error) {
 	// Disable implicit ping; startup uses a bounded context instead.
-	db, err := gorm.Open(postgres.Open(p.Config.Database.DSN()), &gorm.Config{DisableAutomaticPing: true, Logger: gormlog.Default.LogMode(gormlog.Silent)})
+	db, err := gorm.Open(postgres.Open(c.DSN()), &gorm.Config{DisableAutomaticPing: true, Logger: gormlog.Default.LogMode(gormlog.Silent)})
 	if err != nil {
 		return nil, fmt.Errorf("initialize PostgreSQL driver: %s", diagnostic(err))
 	}
@@ -43,11 +45,27 @@ func New(p Params) (*Database, error) {
 	pool.SetMaxIdleConns(10)
 	pool.SetConnMaxLifetime(30 * time.Minute)
 	pool.SetConnMaxIdleTime(5 * time.Minute)
+	return &Database{ORM: db, SQL: pool}, nil
+}
+
+func (d *Database) Ping(ctx context.Context) error {
+	if err := d.SQL.PingContext(ctx); err != nil {
+		return fmt.Errorf("PostgreSQL connection failed: %s", diagnostic(err))
+	}
+	return nil
+}
+
+func New(p Params) (*Database, error) {
+	d, err := Open(p.Config.Database)
+	if err != nil {
+		return nil, err
+	}
+	db, pool := d.ORM, d.SQL
 	p.Lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
-			if err := pool.PingContext(ctx); err != nil {
+			if err := d.Ping(ctx); err != nil {
 				_ = pool.Close()
-				return fmt.Errorf("PostgreSQL connection failed: %s", diagnostic(err))
+				return err
 			}
 			models := make([]any, 0, len(p.Models))
 			for _, m := range p.Models {
@@ -64,5 +82,5 @@ func New(p Params) (*Database, error) {
 		},
 		OnStop: func(context.Context) error { return pool.Close() },
 	})
-	return &Database{ORM: db, SQL: pool}, nil
+	return d, nil
 }

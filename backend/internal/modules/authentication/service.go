@@ -244,7 +244,7 @@ func (s *Service) Login(ctx context.Context, login, password, ip, agent string) 
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", Principal{}, err
 	}
-	if !verifyPassword(password, hash) || u.ID == uuid.Nil {
+	if !verifyPassword(password, hash) || u.ID == uuid.Nil || u.Login != login {
 		return "", Principal{}, ErrUnauthorized
 	}
 	token, digest, err := newToken()
@@ -258,7 +258,9 @@ func (s *Service) Login(ctx context.Context, login, password, ip, agent string) 
 		if e != nil {
 			return e
 		}
-		if p.User.PasswordHash != hash {
+		// Recheck the login as well: an administrative rename may have committed
+		// while password verification was running outside the advisory lock.
+		if p.User.PasswordHash != hash || p.User.Login != login {
 			return ErrUnauthorized
 		}
 		now := time.Now().UTC()

@@ -9,6 +9,7 @@ test('missing login and password have distinct actionable messages', () => {
     assert.equal(loginValidationMessage('system', ''), 'Введите пароль.');
     assert.match(loginValidationMessage('a'.repeat(101), '1234'), /Логин слишком длинный/);
     assert.equal(loginValidationMessage(' system ', '1234'), '');
+    assert.equal(loginValidationMessage(' Mr.Amperage ', '1234'), '');
 });
 test('password length is checked in Unicode code points and UTF-8 bytes but copy is human-readable', () => {
     assert.equal(loginValidationMessage('system', '123'), 'Пароль слишком короткий. Введите не менее 4 символов.');

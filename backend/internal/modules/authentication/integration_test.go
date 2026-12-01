@@ -54,7 +54,7 @@ func TestPostgresLifecycle(t *testing.T) {
 	if err = db.AutoMigrate(&enterprise.Enterprise{}, &Role{}, &Permission{}, &RolePermission{}, &User{}, &Session{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AUTH_BOOTSTRAP_LOGIN", "system")
+	t.Setenv("AUTH_BOOTSTRAP_LOGIN", "System")
 	t.Setenv("AUTH_BOOTSTRAP_PASSWORD", "system long test secret")
 	t.Setenv("AUTH_COOKIE_SECURE", "false")
 	var s *Service
@@ -77,9 +77,26 @@ func TestPostgresLifecycle(t *testing.T) {
 			t.Error(e)
 		}
 	}()
-	sys, systemPrincipal, err := s.Login(ctx, "system", "system long test secret", "test", "test")
+	sys, systemPrincipal, err := s.Login(ctx, "System", "system long test secret", "test", "test")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if systemPrincipal.User.Login != "System" {
+		t.Fatal("bootstrap changed the login case")
+	}
+	if _, _, e := s.Login(ctx, "system", "system long test secret", "test", "test"); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("accepted incorrect login case: %v", e)
+	}
+	// Repeated AutoMigrate over existing rows must preserve the exact index and credentials.
+	if err = db.AutoMigrate(&User{}); err != nil {
+		t.Fatal(err)
+	}
+	if !db.Migrator().HasIndex(&User{}, "idx_auth_users_login") || db.Migrator().HasIndex(&User{}, "auth_users_login_fold") {
+		t.Fatal("unexpected login indexes after AutoMigrate")
+	}
+	var existing User
+	if err = db.First(&existing, "id = ?", systemPrincipal.User.ID).Error; err != nil || existing.Login != "System" || existing.PasswordHash != systemPrincipal.User.PasswordHash {
+		t.Fatal("AutoMigrate changed existing credentials")
 	}
 	if !systemPrincipal.Has("test.global.allowed") || systemPrincipal.Has("test.global.denied") || systemPrincipal.Has("test.tenant.allowed") {
 		t.Fatal("system default permission policy")
@@ -106,9 +123,41 @@ func TestPostgresLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin, err := s.CreateUser(ctx, sys, a.ID, CreateUserDetails{UserDetails: UserDetails{Login: "admin.a"}, Password: "admin long test secret"})
+	admin, err := s.CreateUser(ctx, sys, a.ID, CreateUserDetails{UserDetails: UserDetails{Login: "Admin.A"}, Password: "admin long test secret"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if admin.Login != "Admin.A" {
+		t.Fatal("account creation changed the login case")
+	}
+	otherAdmin, e := s.CreateUser(ctx, sys, b.ID, CreateUserDetails{UserDetails: UserDetails{Login: "ADMIN.A"}, Password: "other test secret"})
+	if e != nil || otherAdmin.ID == admin.ID || otherAdmin.Login != "ADMIN.A" {
+		t.Fatalf("case-distinct account creation: %v", e)
+	}
+	if _, e := s.CreateUser(ctx, sys, b.ID, CreateUserDetails{UserDetails: UserDetails{Login: "Admin.A"}, Password: "duplicate test secret"}); !errors.Is(e, ErrConflict) {
+		t.Fatalf("exact duplicate login accepted: %v", e)
+	}
+	otherToken, otherPrincipal, e := s.Login(ctx, "ADMIN.A", "other test secret", "test-other", "test")
+	if e != nil || otherPrincipal.User.ID != otherAdmin.ID || !otherPrincipal.AllowsEnterprise(b.ID, "role.read") || otherPrincipal.AllowsEnterprise(a.ID, "role.read") {
+		t.Fatalf("case-distinct account identity/scope: %v", e)
+	}
+	if _, _, e := s.Login(ctx, "ADMIN.A", "admin long test secret", "test-other", "test"); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("accepted password of case-distinct account: %v", e)
+	}
+	if _, e := s.UpdateUser(ctx, sys, b.ID, otherAdmin.ID, UserDetails{Login: "Admin.A"}); !errors.Is(e, ErrConflict) {
+		t.Fatalf("update accepted exact duplicate: %v", e)
+	}
+	if _, e := s.Authenticate(ctx, otherToken); e != nil {
+		t.Fatalf("failed update revoked distinct account session: %v", e)
+	}
+	if updated, e := s.UpdateUser(ctx, sys, b.ID, otherAdmin.ID, UserDetails{Login: "Admin.a"}); e != nil || updated.Login != "Admin.a" || updated.ID != otherAdmin.ID {
+		t.Fatalf("update rejected case-distinct login: %v", e)
+	}
+	if _, updated, e := s.Login(ctx, "Admin.a", "other test secret", "test-other", "test"); e != nil || updated.User.ID != otherAdmin.ID {
+		t.Fatalf("renamed case-distinct account login: %v", e)
+	}
+	if _, _, e := s.Login(ctx, "admin.a", "admin long test secret", "test", "test"); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("accepted incorrect administrator case: %v", e)
 	}
 	token, p, err := s.Login(ctx, admin.Login, "admin long test secret", "test", "test")
 	if err != nil || !p.AllowsEnterprise(a.ID, "role.create") {
@@ -222,5 +271,93 @@ drain:
 		if _, err = s.Authenticate(ctx, v); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("revoked session resurrected: %v", err)
 		}
+	}
+
+	// The server-side recovery API is available only through the local CLI.
+	target, err := FindSystemAccount(ctx, db, "")
+	if err != nil || target.ID != systemPrincipal.User.ID || target.Login != "System" {
+		t.Fatalf("system recovery target: %v", err)
+	}
+	if _, e := FindSystemAccount(ctx, db, "system"); !errors.Is(e, ErrNotFound) {
+		t.Fatalf("selector ignored case: %v", e)
+	}
+	if _, e := FindSystemAccount(ctx, db, admin.Login); !errors.Is(e, ErrNotFound) {
+		t.Fatalf("selected tenant account: %v", e)
+	}
+	if e := ChangeSystemLogin(ctx, db, target, "Admin.A"); !errors.Is(e, ErrConflict) {
+		t.Fatalf("rename accepted exact duplicate: %v", e)
+	}
+	if _, e := s.Authenticate(ctx, sys); e != nil {
+		t.Fatalf("failed rename revoked session: %v", e)
+	}
+	if e := ChangeSystemLogin(ctx, db, target, "SYSTEM"); e != nil {
+		t.Fatalf("case-only rename: %v", e)
+	}
+	if _, e := s.Authenticate(ctx, sys); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("rename did not revoke session: %v", e)
+	}
+	if _, _, e := s.Login(ctx, "System", "system long test secret", "recovery", "test"); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("old login still valid: %v", e)
+	}
+	if e := ChangeSystemLogin(ctx, db, target, "AnotherSystem"); !errors.Is(e, ErrSystemAccountChanged) {
+		t.Fatalf("stale snapshot accepted: %v", e)
+	}
+	tokenAfterRename, renamed, err := s.Login(ctx, "SYSTEM", "system long test secret", "recovery", "test")
+	if err != nil || renamed.User.ID != systemPrincipal.User.ID || renamed.Role.ID != systemPrincipal.Role.ID || !renamed.Has("enterprise.read") {
+		t.Fatalf("rename changed identity or rights: %v", err)
+	}
+	target, err = FindSystemAccount(ctx, db, "SYSTEM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := ResetSystemPassword(ctx, db, target, "new test recovery secret"); e != nil {
+		t.Fatalf("password recovery: %v", e)
+	}
+	if _, e := s.Authenticate(ctx, tokenAfterRename); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("reset did not revoke session: %v", e)
+	}
+	streamRequest := httptest.NewRequest("GET", "http://localhost/api/events", nil)
+	streamRequest.AddCookie(&http.Cookie{Name: cookieName, Value: tokenAfterRename})
+	if _, e := s.StreamPrincipal(ctx, streamRequest); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("revoked CLI session still authorizes SSE: %v", e)
+	}
+	if _, _, e := s.Login(ctx, "SYSTEM", "system long test secret", "recovery", "test"); !errors.Is(e, ErrUnauthorized) {
+		t.Fatalf("old password accepted: %v", e)
+	}
+	_, recovered, err := s.Login(ctx, "SYSTEM", "new test recovery secret", "recovery", "test")
+	if err != nil || recovered.User.ID != systemPrincipal.User.ID || recovered.Role.ID != systemPrincipal.Role.ID {
+		t.Fatalf("new credentials: %v", err)
+	}
+	var untouched User
+	if e := db.First(&untouched, "id = ?", admin.ID).Error; e != nil || untouched.Login != admin.Login || untouched.PasswordHash != admin.PasswordHash {
+		t.Fatalf("recovery altered tenant account: %v", e)
+	}
+	// CLI can rename System to a case variant of a tenant account without affecting it.
+	target, err = FindSystemAccount(ctx, db, "SYSTEM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := ChangeSystemLogin(ctx, db, target, "aDmIn.A"); e != nil {
+		t.Fatalf("CLI rejected case-distinct login: %v", e)
+	}
+	if _, principal, e := s.Login(ctx, "aDmIn.A", "new test recovery secret", "recovery", "test"); e != nil || principal.User.ID != systemPrincipal.User.ID {
+		t.Fatalf("CLI case-distinct rename identity: %v", e)
+	}
+	if _, principal, e := s.Login(ctx, "Admin.A", "admin long test secret", "test-other", "test"); e != nil || principal.User.ID != admin.ID {
+		t.Fatalf("CLI rename affected tenant login: %v", e)
+	}
+	// Never select one of several global accounts implicitly, even for case variants.
+	extra := User{ID: uuid.New(), Login: "ADMIn.A", RoleID: recovered.Role.ID, PasswordHash: recovered.User.PasswordHash, IsActive: true}
+	if e := db.Create(&extra).Error; e != nil {
+		t.Fatal(e)
+	}
+	if _, e := FindSystemAccount(ctx, db, ""); !errors.Is(e, ErrMultipleSystemAccounts) {
+		t.Fatalf("ambiguous recovery accepted: %v", e)
+	}
+	if selected, e := FindSystemAccount(ctx, db, "ADMIn.A"); e != nil || selected.ID != extra.ID {
+		t.Fatalf("explicit recovery target: %v", e)
+	}
+	if selected, e := FindSystemAccount(ctx, db, "aDmIn.A"); e != nil || selected.ID != systemPrincipal.User.ID {
+		t.Fatalf("case-distinct recovery selector: %v", e)
 	}
 }

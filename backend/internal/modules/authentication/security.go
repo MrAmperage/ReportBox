@@ -15,21 +15,24 @@ import (
 )
 
 var (
-	ErrInvalid      = errors.New("invalid input")
-	ErrUnauthorized = errors.New("invalid credentials or session")
-	ErrForbidden    = errors.New("forbidden")
-	ErrNotFound     = errors.New("not found")
-	ErrConflict     = errors.New("conflict")
-	ErrRateLimited  = errors.New("too many requests")
+	ErrInvalid          = errors.New("invalid input")
+	ErrUnauthorized     = errors.New("invalid credentials or session")
+	ErrForbidden        = errors.New("forbidden")
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("conflict")
+	ErrRateLimited      = errors.New("too many requests")
+	ErrPasswordTooShort = fmt.Errorf("%w: password too short", ErrInvalid)
+	ErrPasswordTooLong  = fmt.Errorf("%w: password too long", ErrInvalid)
+	ErrPasswordInvalid  = fmt.Errorf("%w: invalid password characters", ErrInvalid)
 )
 
 func normalizeLogin(v string) (string, error) {
-	v = strings.ToLower(strings.TrimSpace(v))
+	v = strings.TrimSpace(v)
 	if len(v) < 3 || len(v) > 100 {
 		return "", ErrInvalid
 	}
 	for _, r := range v {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' || r == '@') {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' || r == '@') {
 			return "", ErrInvalid
 		}
 	}
@@ -39,8 +42,14 @@ func validText(v string, n int) bool {
 	return utf8.ValidString(v) && utf8.RuneCountInString(v) <= n && !strings.ContainsRune(v, 0)
 }
 func validatePassword(v string) error {
-	if !utf8.ValidString(v) || utf8.RuneCountInString(v) < 4 || len(v) > 1024 || strings.ContainsRune(v, 0) {
-		return fmt.Errorf("%w: password must contain at least 4 characters and at most 1024 bytes", ErrInvalid)
+	if !utf8.ValidString(v) || strings.ContainsRune(v, 0) {
+		return ErrPasswordInvalid
+	}
+	if utf8.RuneCountInString(v) < 4 {
+		return ErrPasswordTooShort
+	}
+	if len(v) > 1024 {
+		return ErrPasswordTooLong
 	}
 	return nil
 }
