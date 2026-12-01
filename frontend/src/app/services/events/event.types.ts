@@ -1,6 +1,7 @@
 export type EventConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'unauthorized';
-export type EntityChanged = { id: string };
+export type EntityChanged = { id: string; enterpriseId?: string };
 export type ReportBoxEventMap = {
+    'enterprise.admin.changed': EntityChanged & { enterpriseId: string };
     'enterprise.created': EntityChanged;
     'enterprise.updated': EntityChanged;
     'enterprise.activity.changed': EntityChanged;

@@ -1,5 +1,5 @@
 import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
-import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, effect, input, output, signal, viewChild, untracked } from '@angular/core';
+import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, input, output, viewChild } from '@angular/core';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzDropdownModule } from 'ng-zorro-antd/dropdown';
 import { NzMenuModule } from 'ng-zorro-antd/menu';
@@ -20,7 +20,7 @@ export interface RecycleAction { row: string; action: string }
     template: `
       <div class="surface">
         <div class="table-scroll">
-          <div class="table" [class.single-column]="!showActions()" role="table" [attr.aria-label]="label()" [attr.aria-rowcount]="done() ? rows().length + 1 : -1">
+          <div class="table" [class.single-column]="!showActions()" role="table" [attr.aria-label]="label()" [attr.aria-rowcount]="ready() ? rows().length + 1 : -1">
             <div class="heading line" role="row" [style.grid-template-columns]="columns()">
               @for (title of headers(); track $index) { <div role="columnheader">{{title}}</div> }
               @if (showActions()) { <div role="columnheader" class="actions-heading">Действия</div> }
@@ -50,12 +50,11 @@ export interface RecycleAction { row: string; action: string }
             </cdk-virtual-scroll-viewport> }
           </div>
         </div>
-        @if (!rows().length && done() && !busy() && !error()) { <nz-empty [nzNotFoundContent]="empty()" /> }
+        @if (!rows().length && ready() && !busy() && !error()) { <nz-empty [nzNotFoundContent]="empty()" /> }
         @if (error()) { <div class="notice"><nz-alert nzType="error" nzShowIcon [nzMessage]="error()" /><button nz-button (click)="retry.emit()">Повторить</button></div> }
         <div class="footer">
-          <span>{{done() ? 'Показано: ' : 'Показано из загруженных: '}}{{rows().length}}</span>
+          <span>Показано: {{rows().length}}</span>
           @if (busy()) { <nz-spin nzSimple nzSize="small" /><span>Загрузка…</span> }
-          @else if (!done() && !error()) { <button nz-button nzType="link" (click)="near.emit(rows().length)">Загрузить ещё</button> }
         </div>
       </div>
     `,
@@ -70,37 +69,20 @@ export class RecycleViewComponent {
     readonly columns = input.required<string>();
     readonly rows = input.required<readonly RecycleRow[]>();
     readonly busy = input(false);
-    readonly done = input(false);
+    readonly ready = input(false);
     readonly error = input('');
     readonly empty = input('Нет данных');
     readonly showActions = input(true);
     readonly height = input<string | null>(null);
-    readonly viewportHeight = computed(() => this.height() ?? (this.done() && this.rows().length < 8 ? `${this.rows().length * 64}px` : null));
+    readonly viewportHeight = computed(() => this.height() ?? (this.ready() && this.rows().length < 8 ? `${this.rows().length * 64}px` : null));
     private readonly viewport = viewChild(CdkVirtualScrollViewport);
-    private readonly renderedEnd = signal(0);
     constructor() {
         afterRenderEffect({read: () => {
             this.viewportHeight();
             this.viewport()?.checkViewportSize();
         }});
-        effect(onCleanup => {
-            const viewport = this.viewport();
-            if (!viewport) {this.renderedEnd.set(0);return;}
-            this.renderedEnd.set(viewport.getRenderedRange().end);
-            const subscription = viewport.renderedRangeStream.subscribe(range => this.renderedEnd.set(range.end));
-            onCleanup(() => subscription.unsubscribe());
-        });
-        effect(() => {
-            const count = this.rows().length;
-            const end = this.renderedEnd();
-            if (!this.busy() && !this.done() && !this.error() && end >= Math.max(0, count - 12)) {
-                // Demand is checked again after each page and rendered-range change.
-                untracked(() => this.near.emit(end));
-            }
-        });
     }
     readonly chosen = output<RecycleAction>();
-    readonly near = output<number>();
     readonly retry = output<void>();
     readonly trackRow = (_: number, row: RecycleRow) => row.id;
 }

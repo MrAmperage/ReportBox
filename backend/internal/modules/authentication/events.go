@@ -21,3 +21,12 @@ func (s *Service) publish(kind string, eid, id uuid.UUID) {
 		s.log.Warn("event publication failed", "type", kind, "error", err)
 	}
 }
+
+// System mutations can only target the built-in Administrator role. Emit a distinct
+// scoped notification, never expose arbitrary tenant user events to System.
+func (s *Service) publishUserChange(kind string, eid, id uuid.UUID, administrator bool) {
+	s.publish(kind, eid, id)
+	if administrator {
+		s.publish("enterprise.admin.changed", eid, id)
+	}
+}

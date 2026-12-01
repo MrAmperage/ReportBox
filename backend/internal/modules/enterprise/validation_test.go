@@ -30,7 +30,10 @@ func TestNormalizeList(t *testing.T) {
 	if err != nil || got.Limit != 50 {
 		t.Fatalf("unexpected default: %+v, %v", got, err)
 	}
-	for _, o := range []ListOptions{{Limit: -1}, {Limit: 201}, {Offset: -1}} {
+	if all, err := normalizeList(ListOptions{All: true}); err != nil || !all.All || all.Limit != 0 {
+		t.Fatalf("full list: %+v %v", all, err)
+	}
+	for _, o := range []ListOptions{{Limit: -1}, {Limit: 201}, {Offset: -1}, {All: true, Limit: 1}, {All: true, Offset: 1}} {
 		if _, err := normalizeList(o); !errors.Is(err, ErrInvalidInput) {
 			t.Fatalf("expected invalid pagination, got %v", err)
 		}

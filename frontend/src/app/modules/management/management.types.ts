@@ -25,3 +25,9 @@ const permissionNames: Readonly<Record<string, string>> = {
 };
 export const permissionName = (code: string, fallback?: string) => permissionNames[code] ?? fallback ?? code;
 export const roleName = (role: Role) => role.kind === 'administrator' ? 'Администратор' : role.name;
+
+/** Mutations that return an entity can refresh it without fetching the dictionary. */
+export function changedId(result: unknown): string | undefined {
+    if (typeof result === 'object' && result !== null && 'id' in result && typeof result.id === 'string') return result.id;
+    return undefined;
+}

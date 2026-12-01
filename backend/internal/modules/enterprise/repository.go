@@ -40,7 +40,10 @@ func (r *repository) list(ctx context.Context, o ListOptions) ([]Enterprise, err
 	if o.IsActive != nil {
 		q = q.Where("is_active = ?", *o.IsActive)
 	}
-	if err := q.Order("created_at ASC, id ASC").Limit(o.Limit).Offset(o.Offset).Find(&items).Error; err != nil {
+	if !o.All {
+		q = q.Limit(o.Limit).Offset(o.Offset)
+	}
+	if err := q.Order("created_at ASC, id ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

@@ -1,23 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPage, PAGE_SIZE, shouldLoadMore } from '../src/app/services/data-store/page-state.ts';
+import { mergeEntity, uniqueEntities, ReadQueue } from '../src/app/services/data-store/entity-state.ts';
 import { StoreLeases } from '../src/app/services/data-store/lease-registry.ts';
 import { matches, loginValid, passwordValid, tenantURL } from '../src/app/modules/management/management.types.ts';
 
 const entity = (id, name=id) => ({id, name});
-test('paging preserves exact identities, advances by raw count and recognizes only short pages as end', () => {
-    const first = appendPage([], 0, [entity('a'),entity('b')], 2);
-    assert.deepEqual(first, {rows:[entity('a'),entity('b')],offset:2,done:false});
-    const next = appendPage(first.rows, first.offset, [entity('b','changed'),entity('c')], 2);
-    assert.deepEqual(next, {rows:[entity('a'),entity('b','changed'),entity('c')],offset:4,done:false});
-    assert.deepEqual(appendPage(next.rows, next.offset, [], 2), {...next,done:true});
-    assert.equal(appendPage([],0,[entity('a')],PAGE_SIZE).done,true);
+test('snapshot and point changes use exact identities, including deletion', () => {
+    const rows = uniqueEntities([entity('a'),entity('b'),entity('a','new')]);
+    assert.deepEqual(rows,[entity('a','new'),entity('b')]);
+    assert.deepEqual(mergeEntity(rows,'b',entity('b','changed')),[entity('a','new'),entity('b','changed')]);
+    assert.deepEqual(mergeEntity(rows,'c',entity('c')),[...rows,entity('c')]);
+    assert.deepEqual(mergeEntity(rows,'a',null),[entity('b')]);
+    assert.throws(()=>mergeEntity(rows,'a',entity('b')));
 });
-test('load more threshold works for empty, short and long visible lists', () => {
-    assert.equal(shouldLoadMore(0,0),true);
-    assert.equal(shouldLoadMore(0,100),false);
-    assert.equal(shouldLoadMore(87,100),false);
-    assert.equal(shouldLoadMore(88,100),true);
+test('read queue preserves all distinct invalidations during snapshot and point reads', () => {
+    const q = new ReadQueue();
+    q.all(); q.entity('a');
+    assert.deepEqual(q.take(),{kind:'snapshot'});
+    q.entity('a'); q.entity('b'); q.entity('a');
+    assert.deepEqual(q.take(),{kind:'entity',id:'a'});
+    q.entity('a'); // arrived while reading a
+    assert.deepEqual(q.take(),{kind:'entity',id:'b'});
+    assert.deepEqual(q.take(),{kind:'entity',id:'a'});
+    assert.equal(q.take(),undefined);
+});
+test('reconnect supersedes older point reads; queue overflow requests a snapshot', () => {
+    const q = new ReadQueue();
+    q.entity('a'); q.all(); q.entity('b');
+    assert.deepEqual(q.take(),{kind:'snapshot'});
+    q.entity('b'); assert.deepEqual(q.take(),{kind:'entity',id:'b'});
+    for (let i=0;i<257;i++) q.entity(String(i));
+    assert.deepEqual(q.take(),{kind:'snapshot'});
+    q.entity('after'); q.clear(); assert.equal(q.take(),undefined);
 });
 test('leases are lazy, share by scope/resource and dispose only after final release', () => {
     const leases = new StoreLeases(); let made=0, stopped=0;

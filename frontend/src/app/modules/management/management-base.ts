@@ -5,7 +5,7 @@ import { Observable, timeout, takeUntil } from 'rxjs';
 import { AuthenticationService } from '../../services/authentication/authentication.service';
 import { userErrorMessage } from '../../services/user-messages/user-error-message';
 import { DataStoreConnection, DataStoreRegistry, type DataStoreSource } from '../../services/data-store/data-store';
-import type { Identified } from '../../services/data-store/page-state';
+import type { Identified } from '../../services/data-store/entity-state';
 
 /** Page-specific editing state; entity lists live in session DataStore. */
 export class ManagementBase {
@@ -22,12 +22,12 @@ export class ManagementBase {
     list<T extends Identified>(source: () => DataStoreSource | null): DataStoreConnection<T> {
         return new DataStoreConnection<T>(this.registry, source);
     }
-    mutate(request: Observable<unknown>, onSuccess: () => void, message: string): void {
+    mutate(request: Observable<unknown>, onSuccess: (result: unknown) => void, message: string): void {
         if (this.saving()) return;
         this.saving.set(true); this.formError.set(''); this.success.set('');
         const epoch = this.auth.Epoch;
         request.pipe(timeout(15000), takeUntil(this.auth.SessionInvalidated$), takeUntilDestroyed(this.owner)).subscribe({
-            next: () => { if (epoch === this.auth.Epoch) { this.success.set(message); onSuccess(); } },
+            next: result => { if (epoch === this.auth.Epoch) { this.success.set(message); onSuccess(result); } },
             error: error => { this.saving.set(false); this.formError.set(userErrorMessage(error, 'mutation')); },
             complete: () => this.saving.set(false),
         });

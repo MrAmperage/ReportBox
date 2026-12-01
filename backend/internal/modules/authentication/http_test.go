@@ -54,3 +54,19 @@ func TestCookiePersistence(t *testing.T) {
 		}
 	}
 }
+
+func TestDictionaryPagination(t *testing.T) {
+	for _, tc := range []struct {
+		query         string
+		limit, offset int
+		valid         bool
+	}{
+		{"", -1, 0, true}, {"?isActive=true", -1, 0, true}, {"?limit=100&offset=2", 100, 2, true},
+		{"?offset=1", 50, 1, true}, {"?limit=-1", 0, 0, false}, {"?limit=201", 0, 0, false}, {"?offset=-1", 0, 0, false},
+	} {
+		l, o, err := pagination(httptest.NewRequest("GET", "http://localhost/api/enterprises"+tc.query, nil))
+		if (err == nil) != tc.valid || tc.valid && (l != tc.limit || o != tc.offset) {
+			t.Fatalf("%+v: %d %d %v", tc, l, o, err)
+		}
+	}
+}

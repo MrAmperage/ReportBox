@@ -1,6 +1,6 @@
 @if (currentOrganization(); as organization) {
     @if (detail.error()) { <div class="detail-error"><nz-alert nzType="warning" nzShowIcon nzMessage="Не удалось обновить сведения об организации." /><button nz-button (click)="detail.retry()">Повторить</button></div> }
-    <app-accounts-page [organization]="organization" [organizationConfirmed]="detail.done() && !detail.error()" (back)="selected.set(null)" />
+    <app-accounts-page [organization]="organization" [organizationConfirmed]="detail.ready() && !detail.error()" (back)="selected.set(null)" />
 } @else {
     <section class="page">
         <header class="heading"><div><h1>Организации</h1><p>Управление организациями системы ReportBox</p></div>
@@ -14,8 +14,8 @@
         </div>
         @if (success()) { <nz-alert class="notice" nzType="success" nzShowIcon nzCloseable [nzMessage]="success()" (nzOnClose)="success.set('')" /> }
         <app-recycle-view label="Организации" [headers]="['Наименование','Часовой пояс','Статус','Дата создания']" columns="minmax(190px,2fr) minmax(140px,1fr) minmax(94px,.7fr) minmax(95px,.7fr) 76px"
-            [rows]="rows()" [busy]="data.busy()" [done]="data.done()" [error]="data.error()" [empty]="query() || filter() !== 'all' ? 'Нет совпадений' : 'Организации ещё не созданы'"
-            (near)="data.nearEnd($event)" (retry)="data.retry()" (chosen)="action($event)" />
+            [rows]="rows()" [busy]="data.busy()" [ready]="data.ready()" [error]="data.error()" [empty]="query() || filter() !== 'all' ? 'Нет совпадений' : 'Организации ещё не созданы'"
+            (retry)="data.retry()" (chosen)="action($event)" />
     </section>
 }
 @if (editor(); as e) {
