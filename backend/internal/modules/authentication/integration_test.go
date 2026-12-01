@@ -150,6 +150,32 @@ drain:
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Batch listing preserves sorted role order, separate grants, and empty arrays.
+	emptyRole, err := s.CreateRole(ctx, token, a.ID, RoleDetails{Name: "Empty"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles, err := s.ListRoles(ctx, token, a.ID, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(roles) != 3 || roles[0].Kind != kindAdministrator || roles[1].ID != role.ID || roles[2].ID != emptyRole.ID {
+		t.Fatalf("unexpected role order/scope: %+v", roles)
+	}
+	if len(roles[1].Permissions) != 1 || roles[1].Permissions[0] != "user.read" || roles[2].Permissions == nil || len(roles[2].Permissions) != 0 {
+		t.Fatalf("incorrect grouped permissions: %+v", roles)
+	}
+	if len(roles[0].Permissions) == 0 {
+		t.Fatal("administrator grants missing")
+	}
+	page, err := s.ListRoles(ctx, token, a.ID, 1, 1)
+	if err != nil || len(page) != 1 || page[0].ID != role.ID {
+		t.Fatalf("role pagination: %+v, %v", page, err)
+	}
+	page, err = s.ListRoles(ctx, token, a.ID, 1, 100)
+	if err != nil || page == nil || len(page) != 0 {
+		t.Fatalf("empty page: %+v, %v", page, err)
+	}
 	u, err := s.CreateUser(ctx, token, a.ID, CreateUserDetails{UserDetails: UserDetails{Login: "dispatch.a", RoleID: role.ID}, Password: "dispatch long test secret"})
 	if err != nil {
 		t.Fatal(err)

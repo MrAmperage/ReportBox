@@ -70,19 +70,51 @@ func scopedUser(tx *gorm.DB, eid, id uuid.UUID) (User, error) {
 	err := tx.Where("id = ? AND enterprise_id = ?", id, eid).Take(&u).Error
 	return u, missing(err)
 }
-func (s *Service) roleView(tx *gorm.DB, r Role) (RoleView, error) {
-	out := RoleView{Role: r, Permissions: []string{}}
-	var codes []string
-	if err := tx.Model(&Permission{}).Joins("JOIN auth_role_permissions rp ON rp.permission_id = auth_permissions.id").Where("rp.role_id = ?", r.ID).Order("auth_permissions.code").Pluck("auth_permissions.code", &codes).Error; err != nil {
-		return RoleView{}, err
+
+// roleViews loads grants for an already authorized, scoped set of roles in one query.
+// Keep the input order, empty slices and the same catalog filtering as single-role reads.
+func (s *Service) roleViews(tx *gorm.DB, roles []Role) ([]RoleView, error) {
+	out := make([]RoleView, len(roles))
+	if len(roles) == 0 {
+		return out, nil
 	}
-	for _, c := range codes {
-		d, ok := s.catalog[c]
-		if ok && d.Global == (r.Kind == kindSystem) {
-			out.Permissions = append(out.Permissions, c)
+	ids := make([]uuid.UUID, len(roles))
+	positions := make(map[uuid.UUID]int, len(roles))
+	for i, r := range roles {
+		out[i] = RoleView{Role: r, Permissions: []string{}}
+		ids[i] = r.ID
+		positions[r.ID] = i
+	}
+	var grants []struct {
+		RoleID uuid.UUID
+		Code   string
+	}
+	if err := tx.Table("auth_role_permissions AS rp").
+		Select("rp.role_id, p.code").
+		Joins("JOIN auth_permissions AS p ON p.id = rp.permission_id").
+		Where("rp.role_id IN ?", ids).
+		Order("rp.role_id, p.code").Scan(&grants).Error; err != nil {
+		return nil, err
+	}
+	for _, grant := range grants {
+		i, ok := positions[grant.RoleID]
+		if !ok {
+			continue
+		}
+		d, ok := s.catalog[grant.Code]
+		if ok && d.Global == (out[i].Kind == kindSystem) {
+			out[i].Permissions = append(out[i].Permissions, grant.Code)
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) roleView(tx *gorm.DB, r Role) (RoleView, error) {
+	views, err := s.roleViews(tx, []Role{r})
+	if err != nil {
+		return RoleView{}, err
+	}
+	return views[0], nil
 }
 func (s *Service) canGrant(p Principal, codes []string) bool {
 	for _, c := range codes {
@@ -138,13 +170,11 @@ func (s *Service) ListRoles(ctx context.Context, token string, eid uuid.UUID, li
 		if err := tx.Where("enterprise_id = ?", eid).Order("name_key,id").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
 			return err
 		}
-		for _, r := range rows {
-			v, err := s.roleView(tx, r)
-			if err != nil {
-				return err
-			}
-			out = append(out, v)
+		views, err := s.roleViews(tx, rows)
+		if err != nil {
+			return err
 		}
+		out = views
 		return nil
 	})
 	return out, err

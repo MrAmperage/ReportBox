@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -48,7 +49,7 @@ func New(dir string) (http.Handler, error) {
 			info, statErr := f.Stat()
 			_ = f.Close()
 			if statErr == nil && info.Mode().IsRegular() {
-				w.Header().Set("Cache-Control", "no-cache")
+				w.Header().Set("Cache-Control", cacheControl(name))
 				if name == "index.html" {
 					serveIndex(w, r, dir)
 					return
@@ -78,4 +79,17 @@ func serveIndex(w http.ResponseWriter, r *http.Request, dir string) {
 		return
 	}
 	http.ServeContent(w, r, "index.html", info.ModTime(), f)
+}
+
+// Angular's esbuild production output uses a hyphen and an eight-character
+// uppercase hash. Restrict immutable caching to built scripts/styles and media
+// under the builder's output directory; the SPA entry point always revalidates.
+var hashedBundle = regexp.MustCompile(`^[A-Za-z0-9._-]+-[A-Z0-9]{8}\.(js|css)$`)
+var hashedMedia = regexp.MustCompile(`^media/[A-Za-z0-9._-]+-[A-Z0-9]{8}\.(svg|png|jpe?g|webp|avif|gif|ico|woff2?|ttf|otf)$`)
+
+func cacheControl(name string) string {
+	if hashedBundle.MatchString(name) || hashedMedia.MatchString(name) {
+		return "public, max-age=31536000, immutable"
+	}
+	return "no-cache"
 }

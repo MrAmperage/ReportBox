@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -32,10 +33,11 @@ func (c DatabaseConfig) DSN() string {
 }
 
 type Config struct {
-	HTTPAddress string
-	Database    DatabaseConfig
-	FrontendDir string
-	LogLevel    string
+	HTTPAddress       string
+	Database          DatabaseConfig
+	FrontendDir       string
+	LogLevel          string
+	TrustedProxyCIDRs []netip.Prefix
 }
 
 func env(key, fallback string) string {
@@ -78,6 +80,21 @@ func loadDatabase() (DatabaseConfig, error) {
 	return c, nil
 }
 
+func parseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	var out []netip.Prefix
+	for _, v := range strings.Split(value, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(v))
+		if err != nil || prefix.Bits() == 0 || prefix.Addr().Is4In6() {
+			return nil, fmt.Errorf("TRUSTED_PROXY_CIDRS must contain comma-separated IPv4 or IPv6 CIDRs; /0 and IPv4-mapped IPv6 are not allowed")
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
+}
+
 func Load() (Config, error) {
 	c := Config{
 		HTTPAddress: env("HTTP_ADDRESS", ":8080"),
@@ -93,6 +110,10 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("invalid LOG_LEVEL")
 	}
 	var err error
+	c.TrustedProxyCIDRs, err = parseTrustedProxyCIDRs(env("TRUSTED_PROXY_CIDRS", ""))
+	if err != nil {
+		return Config{}, err
+	}
 	c.Database, err = loadDatabase()
 	if err != nil {
 		return Config{}, err

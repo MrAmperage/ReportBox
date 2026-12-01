@@ -17,6 +17,7 @@ services:
       AUTH_BOOTSTRAP_LOGIN: "${AUTH_BOOTSTRAP_LOGIN:-system}"
       AUTH_BOOTSTRAP_PASSWORD: "${AUTH_BOOTSTRAP_PASSWORD:-}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+      TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-}"
     depends_on:
       postgres:
         condition: service_healthy

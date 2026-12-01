@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/clientip"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/config"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/frontend"
@@ -35,7 +36,7 @@ func Register(lc fx.Lifecycle, shutdown fx.Shutdowner, c config.Config, db *data
 	}
 	var ready atomic.Bool
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.Recoverer)
+	r.Use(middleware.RequestID, middleware.Recoverer, clientip.Middleware(c.TrustedProxyCIDRs))
 	r.Get("/health/live", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, "ok") })
 	r.Get("/health/ready", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

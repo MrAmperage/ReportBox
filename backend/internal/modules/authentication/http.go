@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/clientip"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -163,13 +163,6 @@ func reply(w http.ResponseWriter, status int, v any, err error) {
 	}
 	jsonResponse(w, status, v)
 }
-func clientIP(r *http.Request) string {
-	h, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return h
-}
 
 type loginBody struct {
 	Login      string `json:"login"`
@@ -218,7 +211,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 				writeError(w, err)
 				return
 			}
-			token, p, err := s.Login(r.Context(), d.Login, d.Password, clientIP(r), r.UserAgent())
+			token, p, err := s.Login(r.Context(), d.Login, d.Password, clientip.FromRequest(r), r.UserAgent())
 			if err != nil {
 				writeError(w, err)
 				return
