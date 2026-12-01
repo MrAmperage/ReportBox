@@ -3,6 +3,7 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+RUN node --test tests/*.test.mjs
 RUN npm run build
 
 FROM golang:1.27-bookworm AS backend-build

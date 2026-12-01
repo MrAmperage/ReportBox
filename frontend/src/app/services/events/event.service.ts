@@ -15,6 +15,7 @@ export class EventService implements OnDestroy {
     private enabled = false;
     private wasReady = false;
     private destroyed = false;
+    private resetting = false;
     private retryTimer?: ReturnType<typeof setTimeout>;
     private probe?: AbortController;
     private retryDelay = 3000;
@@ -28,7 +29,7 @@ export class EventService implements OnDestroy {
 
     /** Call after successful login or restoring an authenticated session. */
     Connect(): void {
-        if (this.enabled || this.destroyed) return;
+        if (this.enabled || this.destroyed || this.resetting) return;
         this.enabled = true;
         this.wasReady = false;
         this.retryDelay = 3000;
@@ -49,6 +50,20 @@ export class EventService implements OnDestroy {
         this.state.next('disconnected');
     }
 
+    /** End the entire authentication scope, including named event subscriptions. */
+    ResetSession(): void {
+        if (this.resetting) return;
+        this.resetting = true;
+        try {
+            this.Disconnect();
+            const channels = [...this.channels.values()];
+            this.channels.clear();
+            for (const channel of channels) channel.subject.complete();
+        } finally {
+            this.resetting = false;
+        }
+    }
+
     Subscribe<K extends keyof ReportBoxEventMap>(type: K): Observable<ReportBoxEventMap[K]>;
     Subscribe<T>(type: string): Observable<T>;
     Subscribe<T>(type: string): Observable<T> {
@@ -56,7 +71,7 @@ export class EventService implements OnDestroy {
             throw new Error('Invalid or reserved event type');
         }
         return new Observable<T>(subscriber => {
-            if (this.destroyed) {
+            if (this.destroyed || this.resetting) {
                 subscriber.complete();
                 return;
             }

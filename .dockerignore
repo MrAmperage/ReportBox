@@ -6,3 +6,10 @@
 **/dist
 **/out-tsc
 backend/bin
+
+# Not part of runtime/build inputs.
+docs/
+AGENTS.md
+PROJECT_CONTEXT.md
+README.md
+.github/

@@ -1,6 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, throwError } from 'rxjs';
+import { catchError, defer, takeUntil, throwError } from 'rxjs';
 import { AUTH_MANAGED_REQUEST } from './authentication.context';
 import { AuthenticationService } from './authentication.service';
 
@@ -20,8 +20,17 @@ export const AuthenticationInterceptor: HttpInterceptorFn = (request, next) => {
     if (!isLocalAPI(request.url) || request.context.get(AUTH_MANAGED_REQUEST)) return next(request);
     const auth = inject(AuthenticationService);
     const epoch = auth.Epoch;
-    return next(request).pipe(catchError(error => {
-        if (error instanceof HttpErrorResponse && error.status === 401) auth.Unauthorized(epoch);
-        return throwError(() => error);
-    }));
+    const publicStatus = request.method === 'GET' && new URL(request.url, document.baseURI).pathname === '/api/status';
+    return defer(() => {
+        if (epoch !== auth.Epoch || (!publicStatus && !auth.IsAuthenticated())) {
+            return throwError(() => new HttpErrorResponse({ status: 401, statusText: 'No active authentication scope' }));
+        }
+        return next(request).pipe(
+            takeUntil(auth.SessionInvalidated$),
+            catchError(error => {
+                if (error instanceof HttpErrorResponse && error.status === 401) auth.Unauthorized(epoch);
+                return throwError(() => error);
+            }),
+        );
+    });
 };

@@ -12,7 +12,7 @@ func setTestEnv(t *testing.T) {
 		"POSTGRES_HOST": "postgres", "POSTGRES_PORT": "5432",
 		"POSTGRES_DB": "reportbox", "POSTGRES_USER": "reportbox",
 		"POSTGRES_PASSWORD": "test-secret", "POSTGRES_SSLMODE": "disable",
-		"HTTP_ADDRESS": ":8080", "LOG_LEVEL": "info", "FRONTEND_DIR": "",
+		"HTTP_ADDRESS": ":8080", "LOG_LEVEL": "info", "FRONTEND_DIR": "", "TRUSTED_PROXY_CIDRS": "",
 	} {
 		t.Setenv(key, value)
 	}
@@ -40,7 +40,7 @@ func TestLoadInvalid(t *testing.T) {
 		{"POSTGRES_HOST", "postgres?sslmode=disable"},
 		{"POSTGRES_USER", ""}, {"POSTGRES_DB", ""},
 		{"POSTGRES_SSLMODE", "invalid"}, {"HTTP_ADDRESS", "invalid"},
-		{"LOG_LEVEL", "invalid"},
+		{"LOG_LEVEL", "invalid"}, {"TRUSTED_PROXY_CIDRS", "invalid"}, {"TRUSTED_PROXY_CIDRS", "0.0.0.0/0"}, {"TRUSTED_PROXY_CIDRS", "::/0"}, {"TRUSTED_PROXY_CIDRS", "::ffff:10.1.1.0/120"},
 	} {
 		t.Run(tc.key+"/"+tc.value, func(t *testing.T) {
 			setTestEnv(t)
@@ -65,5 +65,18 @@ func TestDSNEscaping(t *testing.T) {
 	password, ok := u.User.Password()
 	if !ok || password != c.Password || u.User.Username() != c.User || u.Hostname() != c.Host || u.Port() != "5433" || u.Path != "/"+c.Name || u.Query().Get("sslmode") != c.SSLMode {
 		t.Fatal("DSN did not preserve connection parameters")
+	}
+}
+
+func TestTrustedProxyCIDRs(t *testing.T) {
+	setTestEnv(t)
+	c, err := Load()
+	if err != nil || len(c.TrustedProxyCIDRs) != 0 {
+		t.Fatalf("default must trust no proxies: %v", err)
+	}
+	t.Setenv("TRUSTED_PROXY_CIDRS", "10.20.30.4/32, 2001:db8::1/128")
+	c, err = Load()
+	if err != nil || len(c.TrustedProxyCIDRs) != 2 || c.TrustedProxyCIDRs[0].String() != "10.20.30.4/32" || c.TrustedProxyCIDRs[1].String() != "2001:db8::1/128" {
+		t.Fatalf("unexpected proxy config: %v", err)
 	}
 }
