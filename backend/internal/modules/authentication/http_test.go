@@ -27,9 +27,30 @@ func TestCSRF(t *testing.T) {
 func TestCookie(t *testing.T) {
 	s := Service{settings: settings{secure: true}}
 	w := httptest.NewRecorder()
-	s.cookie(w, "token", false)
+	s.cookie(w, "token", false, true)
 	c := w.Result().Cookies()
 	if len(c) != 1 || !c[0].HttpOnly || !c[0].Secure || c[0].SameSite != http.SameSiteStrictMode || c[0].Domain != "" || c[0].Path != "/" {
 		t.Fatal("cookie attributes")
+	}
+}
+
+func TestCookiePersistence(t *testing.T) {
+	s := Service{settings: settings{secure: true}}
+	for _, tc := range []struct {
+		remember, clear bool
+		maxAge          int
+	}{{false, false, 0}, {true, false, 86400}, {false, true, -1}, {true, true, -1}} {
+		w := httptest.NewRecorder()
+		s.cookie(w, "token", tc.clear, tc.remember)
+		c := w.Result().Cookies()[0]
+		if c.MaxAge != tc.maxAge || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
+			t.Fatalf("unexpected cookie: %+v", c)
+		}
+		if !tc.clear && (c.Expires.IsZero() == tc.remember) {
+			t.Fatal("unexpected expiry")
+		}
+		if tc.clear && (c.Value != "" || c.Expires.IsZero()) {
+			t.Fatal("cookie not cleared")
+		}
 	}
 }

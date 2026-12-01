@@ -1,0 +1,18 @@
+:host { display: block; }
+.login-page { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; position: relative; isolation: isolate; background: #edf6fc; }
+.login-card { position: relative; z-index: 1; width: min(456px, 100%); padding: 44px; border-radius: 16px; border: 1px solid #e6e9ed; background: #fff; box-shadow: 0 12px 36px #203c5e14; }
+.login-heading { text-align: center; margin-bottom: 16px; }
+.login-heading h1 { margin: 0 0 8px; color: #262626; font-size: 36px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+.login-heading h1 span { color: var(--reportbox-blue); }
+.login-heading p { margin: 0; color: #73777d; font-size: 13px; line-height: 20px; }
+nz-form-item { margin-bottom: 20px; }
+nz-input-group { min-height: 52px; border-radius: 8px; padding: 0 16px; display: flex; align-items: center; }
+nz-input-group input { font-size: 14px; min-width: 0; }
+nz-icon { color: #858b93; font-size: 16px; }
+.visibility { display: inline-grid; place-items: center; border: 0; background: none; padding: 4px; cursor: pointer; color: inherit; }
+.visibility:focus-visible { outline: 2px solid var(--reportbox-blue); border-radius: 4px; }
+.remember { margin-bottom: 24px; }
+.login-submit { min-height: 52px; border-radius: 8px; font-size: 14px; font-weight: 600; background: var(--reportbox-blue); border-color: var(--reportbox-blue); }
+.login-submit:not(:disabled):hover { background: #4096ff; border-color: #4096ff; }
+.login-alert { display: block; margin-bottom: 16px; }
+@media (max-width: 480px) { .login-page { padding: 16px; } .login-card { padding: 32px 24px; } .login-heading h1 { font-size: 30px; } }

@@ -71,8 +71,12 @@ func requestToken(r *http.Request) string {
 	}
 	return c.Value
 }
-func (s *Service) cookie(w http.ResponseWriter, token string, clear bool) {
-	c := &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.settings.secure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds()), Expires: time.Now().Add(sessionLifetime)}
+func (s *Service) cookie(w http.ResponseWriter, token string, clear, remember bool) {
+	c := &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.settings.secure, SameSite: http.SameSiteStrictMode}
+	if remember {
+		c.MaxAge = int(sessionLifetime.Seconds())
+		c.Expires = time.Now().Add(sessionLifetime)
+	}
 	if clear {
 		c.Value = ""
 		c.MaxAge = -1
@@ -168,8 +172,9 @@ func clientIP(r *http.Request) string {
 }
 
 type loginBody struct {
-	Login    string `json:"login"`
-	Password string `json:"password"`
+	Login      string `json:"login"`
+	Password   string `json:"password"`
+	RememberMe *bool  `json:"rememberMe,omitempty"`
 }
 type passwordBody struct {
 	Password string `json:"password"`
@@ -218,7 +223,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 				writeError(w, err)
 				return
 			}
-			s.cookie(w, token, false)
+			s.cookie(w, token, false, d.RememberMe == nil || *d.RememberMe)
 			reply(w, 200, p, nil)
 		})
 		r.Post("/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +232,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 				writeError(w, err)
 				return
 			}
-			s.cookie(w, "", true)
+			s.cookie(w, "", true, false)
 			reply(w, 204, nil, nil)
 		})
 		r.Get("/me", func(w http.ResponseWriter, r *http.Request) {
@@ -254,7 +259,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 			}
 			err := s.ChangePassword(r.Context(), requestToken(r), d.OldPassword, d.NewPassword)
 			if err == nil {
-				s.cookie(w, "", true)
+				s.cookie(w, "", true, false)
 			}
 			reply(w, 204, nil, err)
 		})
