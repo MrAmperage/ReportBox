@@ -12,7 +12,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-При изменении зависимостей используйте `sh scripts/bootstrap.sh`, сохраните обновлённые lock-файлы. Для проверки используйте `go test ./...` в `backend` и `npm ci && npm run build` в `frontend`.
+При изменении зависимостей используйте `sh scripts/bootstrap.sh`, сохраните обновлённые lock-файлы. Для проверки используйте `go test -mod=readonly ./...` в `backend` и `npm ci && node --test tests/*.test.mjs && npm run build` в `frontend` (Node 24). Для интеграционного теста Authentication нужна отдельная тестовая БД.
 
 ## Конфигурация
 
@@ -43,5 +43,9 @@ Go формирует DSN из параметров с URL-кодировани�
 `docker compose down` сохраняет данные. `docker compose down -v` удаляет данные PostgreSQL; используйте только для одноразовой тестовой БД. PostgreSQL не публикует порт наружу. Для локальной разработки backend вне Compose задайте параметры `POSTGRES_*` в окружении процесса (Go сам `.env` не читает), обеспечьте сетевую доступность БД, например через локальный override с loopback-портом. По умолчанию Go использует `POSTGRES_HOST=localhost`. При пустом `FRONTEND_DIR` статика отключена. Angular dev server (`npm start`) проксирует API на localhost:8080.
 
 API аутентификации и управления предприятиями описан в [Authentication](docs/modules/authentication.md). Реализованы страница входа и начальная защищённая оболочка; интерфейсы управления предприятиями, ролями и пользователями ещё не реализованы. См. [AuthenticationFrontend](docs/modules/authentication-frontend.md).
+
+## Автодеплой
+
+GitHub Actions собирает и публикует `mramperage/reportbox` при обновлении `main`, затем развёртывает образ по digest через SSH. CI включает тесты Go и отдельный PostgreSQL для интеграционного теста, Docker-сборку с Node-тестами и проверку health. Серверный Compose отдельно от локального. Настройка, секреты, диагностика и ручной откат описаны в [развёртывании](docs/deployment.md). Статус обновлённого workflow см. там же.
 
 См. [дизайн](docs/design/README.md), [архитектуру](docs/architecture.md), [правила](AGENTS.md) и [контекст](PROJECT_CONTEXT.md).

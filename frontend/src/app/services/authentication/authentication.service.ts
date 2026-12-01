@@ -2,9 +2,10 @@ import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { firstValueFrom, timeout } from 'rxjs';
+import { Subject, firstValueFrom, timeout } from 'rxjs';
 import { EventService } from '../events/event.service';
 import { AUTH_MANAGED_REQUEST } from './authentication.context';
+import { sameAccessScope } from './session-scope';
 import { AuthenticationPrincipal, AuthenticationState, LoginRequest } from './authentication.types';
 
 @Injectable({ providedIn: 'root' })
@@ -18,14 +19,17 @@ export class AuthenticationService {
     private queue: Promise<unknown> = Promise.resolve();
     private initializing?: Promise<void>;
     private refreshing?: Promise<void>;
-    private generation = 0;
+    private readonly generation = signal(0);
+    private readonly invalidated = new Subject<void>();
     private disposed = false;
     private readonly channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('reportbox.authentication');
     private readonly storageKey = 'reportbox.authentication.changed';
     readonly Principal = this.current.asReadonly();
     readonly State = this.status.asReadonly();
     readonly IsAuthenticated = computed(() => this.status() === 'authenticated');
-    get Epoch(): number { return this.generation; }
+    readonly SessionInvalidated$ = this.invalidated.asObservable();
+    readonly ActiveScope = computed<readonly number[]>(() => this.IsAuthenticated() ? [this.generation()] : []);
+    get Epoch(): number { return this.generation(); }
 
     constructor() {
         this.events.Ready$.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => void this.Refresh());
@@ -46,8 +50,8 @@ export class AuthenticationService {
         document.addEventListener('visibilitychange', visible);
         this.destroy.onDestroy(() => {
             this.disposed = true;
-            this.generation++;
-            this.events.Disconnect();
+            this.invalidate('anonymous');
+            this.invalidated.complete();
             this.channel?.close();
             window.removeEventListener('storage', storage);
             window.removeEventListener('focus', visible);
@@ -62,12 +66,14 @@ export class AuthenticationService {
         return result;
     }
     private invalidate(state: AuthenticationState): void {
-        this.generation++;
-        this.events.Disconnect();
+        this.generation.update(value => value + 1);
         this.current.set(null);
         this.status.set(state);
+        this.invalidated.next();
+        this.events.ResetSession();
     }
     private announce(): void {
+        if (this.disposed) return;
         if (this.channel) this.channel.postMessage('changed');
         else {
             // Only a change notification, never credentials or session identifiers.
@@ -76,7 +82,7 @@ export class AuthenticationService {
     }
     private apply(principal: AuthenticationPrincipal): void {
         const previous = this.current();
-        if (previous?.sessionId !== principal.sessionId) {
+        if (!sameAccessScope(previous, principal)) {
             this.invalidate('initializing');
         }
         this.current.set(principal);
@@ -84,18 +90,18 @@ export class AuthenticationService {
         this.events.Connect();
     }
     private async readSession(redirect: boolean): Promise<void> {
-        const epoch = this.generation;
+        const epoch = this.generation();
         try {
             const principal = await firstValueFrom(this.http.get<AuthenticationPrincipal>('/api/auth/me', { context: this.context() }).pipe(timeout(10000)));
-            if (this.disposed || epoch !== this.generation) return;
+            if (this.disposed || epoch !== this.generation()) return;
             const previous = this.current();
             this.apply(principal);
-            if (redirect && (previous?.sessionId !== principal.sessionId || this.router.url === '/login')) {
-                // Recreate the protected component on account changes, not just its data.
+            if (redirect && (!sameAccessScope(previous, principal) || this.router.url === '/login')) {
+                // The keyed Shell workspace also recreates on same-URL navigation.
                 void this.router.navigateByUrl('/', { replaceUrl: true });
             }
         } catch (error) {
-            if (this.disposed || epoch !== this.generation) return;
+            if (this.disposed || epoch !== this.generation()) return;
             this.invalidate(error instanceof HttpErrorResponse && error.status === 401 ? 'anonymous' : 'unavailable');
             if (redirect) void this.router.navigateByUrl('/login', { replaceUrl: true });
         }
@@ -113,35 +119,44 @@ export class AuthenticationService {
     Login(request: LoginRequest): Promise<void> {
         return this.enqueue(async () => {
             this.invalidate('initializing');
-            const epoch = this.generation;
+            const epoch = this.generation();
             try {
                 const principal = await firstValueFrom(this.http.post<AuthenticationPrincipal>('/api/auth/login', request, { context: this.context() }).pipe(timeout(15000)));
                 this.announce();
-                if (epoch === this.generation && !this.disposed) this.apply(principal);
+                if (epoch === this.generation() && !this.disposed) this.apply(principal);
             } catch (error) {
-                if (epoch === this.generation && !this.disposed) this.invalidate('anonymous');
+                if (epoch === this.generation() && !this.disposed) this.invalidate('anonymous');
                 throw error;
             }
         });
     }
     Logout(): Promise<void> {
+        const requestedEpoch = this.Epoch;
         return this.enqueue(async () => {
+            if (this.disposed || requestedEpoch !== this.Epoch || !this.IsAuthenticated()) {
+                throw new Error('Authentication scope changed');
+            }
             this.invalidate('initializing');
+            const epoch = this.Epoch;
             try {
                 await firstValueFrom(this.http.post<void>('/api/auth/logout', {}, { context: this.context() }).pipe(timeout(10000)));
-                this.invalidate('anonymous');
                 this.announce();
-                void this.router.navigateByUrl('/login', { replaceUrl: true });
+                if (epoch === this.Epoch && !this.disposed) {
+                    this.invalidate('anonymous');
+                    void this.router.navigateByUrl('/login', { replaceUrl: true });
+                }
             } catch (error) {
                 // Failed logout is not a confirmed server-side revocation.
-                this.invalidate('unavailable');
-                void this.router.navigateByUrl('/login', { replaceUrl: true });
+                if (epoch === this.Epoch && !this.disposed) {
+                    this.invalidate('unavailable');
+                    void this.router.navigateByUrl('/login', { replaceUrl: true });
+                }
                 throw error;
             }
         });
     }
     Unauthorized(epoch: number): void {
-        if (epoch !== this.generation || this.status() !== 'authenticated') return;
+        if (epoch !== this.generation() || this.status() !== 'authenticated') return;
         this.invalidate('initializing');
         void this.enqueue(() => this.readSession(true));
     }
