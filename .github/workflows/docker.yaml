@@ -105,5 +105,7 @@ jobs:
           curl --fail --silent --show-error \
             http://127.0.0.1:7613/health/ready
 
+          docker image prune -a -f --filter "until=168h"
+
           docker compose ps
           REMOTE
