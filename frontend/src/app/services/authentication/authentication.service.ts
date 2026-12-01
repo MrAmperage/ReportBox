@@ -6,6 +6,7 @@ import { Subject, firstValueFrom, timeout } from 'rxjs';
 import { EventService } from '../events/event.service';
 import { AUTH_MANAGED_REQUEST } from './authentication.context';
 import { sameAccessScope } from './session-scope';
+import type { SessionWarning } from '../user-messages/api-error-message';
 import { AuthenticationPrincipal, AuthenticationState, LoginRequest } from './authentication.types';
 
 @Injectable({ providedIn: 'root' })
@@ -16,6 +17,7 @@ export class AuthenticationService {
     private readonly destroy = inject(DestroyRef);
     private readonly current = signal<AuthenticationPrincipal | null>(null);
     private readonly status = signal<AuthenticationState>('initializing');
+    private readonly warning = signal<SessionWarning>(null);
     private queue: Promise<unknown> = Promise.resolve();
     private initializing?: Promise<void>;
     private refreshing?: Promise<void>;
@@ -26,6 +28,7 @@ export class AuthenticationService {
     private readonly storageKey = 'reportbox.authentication.changed';
     readonly Principal = this.current.asReadonly();
     readonly State = this.status.asReadonly();
+    readonly Warning = this.warning.asReadonly();
     readonly IsAuthenticated = computed(() => this.status() === 'authenticated');
     readonly SessionInvalidated$ = this.invalidated.asObservable();
     readonly ActiveScope = computed<readonly number[]>(() => this.IsAuthenticated() ? [this.generation()] : []);
@@ -65,9 +68,10 @@ export class AuthenticationService {
         this.queue = result.catch(() => undefined);
         return result;
     }
-    private invalidate(state: AuthenticationState): void {
+    private invalidate(state: AuthenticationState, warning: SessionWarning = null): void {
         this.generation.update(value => value + 1);
         this.current.set(null);
+        this.warning.set(state === 'unavailable' ? warning : null);
         this.status.set(state);
         this.invalidated.next();
         this.events.ResetSession();
@@ -86,6 +90,7 @@ export class AuthenticationService {
             this.invalidate('initializing');
         }
         this.current.set(principal);
+        this.warning.set(null);
         this.status.set('authenticated');
         this.events.Connect();
     }
@@ -102,7 +107,8 @@ export class AuthenticationService {
             }
         } catch (error) {
             if (this.disposed || epoch !== this.generation()) return;
-            this.invalidate(error instanceof HttpErrorResponse && error.status === 401 ? 'anonymous' : 'unavailable');
+            const unauthorized = error instanceof HttpErrorResponse && error.status === 401;
+            this.invalidate(unauthorized ? 'anonymous' : 'unavailable', unauthorized ? null : 'session_check_failed');
             if (redirect) void this.router.navigateByUrl('/login', { replaceUrl: true });
         }
     }
@@ -148,7 +154,7 @@ export class AuthenticationService {
             } catch (error) {
                 // Failed logout is not a confirmed server-side revocation.
                 if (epoch === this.Epoch && !this.disposed) {
-                    this.invalidate('unavailable');
+                    this.invalidate('unavailable', 'logout_unconfirmed');
                     void this.router.navigateByUrl('/login', { replaceUrl: true });
                 }
                 throw error;

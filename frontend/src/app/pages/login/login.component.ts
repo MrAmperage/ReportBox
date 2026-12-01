@@ -1,5 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { NzButtonModule } from 'ng-zorro-antd/button';
@@ -10,6 +9,9 @@ import { NzInputModule } from 'ng-zorro-antd/input';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { LoginBackgroundComponent } from './login-background/login-background.component';
 import { AuthenticationService } from '../../services/authentication/authentication.service';
+import { loginValidationMessage } from '../../services/authentication/login-validation';
+import { sessionWarningMessage } from '../../services/user-messages/api-error-message';
+import { userErrorMessage } from '../../services/user-messages/user-error-message';
 
 @Component({
     standalone: true,
@@ -30,18 +32,17 @@ export class LoginComponent {
     readonly pending = signal(false);
     readonly visible = signal(false);
     readonly error = signal('');
+    readonly warning = computed(() => sessionWarningMessage(this.auth.Warning()));
     async Submit(): Promise<void> {
         if (this.pending()) return;
         this.error.set('');
         const request = this.form.getRawValue();
         request.login = request.login.trim();
-        if (this.form.invalid || !request.login) {
+        if (request.login !== this.form.controls.login.value) this.form.controls.login.setValue(request.login);
+        const validationMessage = loginValidationMessage(request.login, request.password);
+        if (validationMessage || this.form.invalid) {
             this.form.markAllAsTouched();
-            this.error.set('Введите логин и пароль');
-            return;
-        }
-        if (Array.from(request.password).length < 4 || new TextEncoder().encode(request.password).length > 1024) {
-            this.error.set('Пароль должен содержать от 4 символов до 1024 байт');
+            this.error.set(validationMessage || 'Проверьте введённые данные.');
             return;
         }
         this.pending.set(true);
@@ -53,8 +54,7 @@ export class LoginComponent {
                 void this.router.navigateByUrl('/', { replaceUrl: true });
             }
         } catch (error) {
-            const status = error instanceof HttpErrorResponse ? error.status : 0;
-            this.error.set(status === 401 ? 'Неверный логин или пароль' : status === 429 ? 'Слишком много попыток. Повторите позже.' : status === 400 ? 'Проверьте введённые данные' : 'Не удалось войти. Повторите попытку.');
+            this.error.set(userErrorMessage(error, 'login'));
         } finally {
             this.form.enable();
             this.pending.set(false);

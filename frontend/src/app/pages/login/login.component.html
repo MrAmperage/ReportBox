@@ -30,8 +30,8 @@
             <div class="remember"><label nz-checkbox formControlName="rememberMe">Запомнить меня</label></div>
             @if (error()) {
                 <nz-alert class="login-alert" nzType="error" [nzMessage]="error()" nzShowIcon />
-            } @else if (auth.State() === 'unavailable') {
-                <nz-alert class="login-alert" nzType="warning" nzMessage="Не удалось проверить или завершить сессию. Попробуйте войти снова." nzShowIcon />
+            } @else if (warning()) {
+                <nz-alert class="login-alert" nzType="warning" [nzMessage]="warning()" nzShowIcon />
             }
             <button nz-button nzType="primary" nzSize="large" nzBlock [nzLoading]="pending()" type="submit" class="login-submit">Войти</button>
         </form>
