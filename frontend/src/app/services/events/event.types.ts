@@ -1,6 +1,7 @@
 export type EventConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'unauthorized';
 export type EntityChanged = { id: string; enterpriseId?: string };
 export type ReportBoxEventMap = {
+    'jsonengine.schema.updated': EntityChanged;
     'enterprise.admin.changed': EntityChanged & { enterpriseId: string };
     'enterprise.created': EntityChanged;
     'enterprise.updated': EntityChanged;

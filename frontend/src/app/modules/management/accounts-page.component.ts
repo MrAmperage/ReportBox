@@ -18,6 +18,7 @@ type Editor = {kind: 'create' | 'edit' | 'activity' | 'password'; target?: Accou
 })
 export class AccountsPageComponent extends ManagementBase {
     readonly organization = input<Organization>();
+    readonly embedded = input(false);
     readonly organizationConfirmed = input(false);
     readonly back = output<void>();
     readonly system = computed(() => this.principal()?.role.kind === 'system');

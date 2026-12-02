@@ -1,70 +1,85 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { NzButtonModule } from 'ng-zorro-antd/button';
-import { NzInputModule } from 'ng-zorro-antd/input';
-import { NzSelectModule } from 'ng-zorro-antd/select';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
-import { NzIconModule } from 'ng-zorro-antd/icon';
+import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from './management-base';
-import { RecycleViewComponent, type RecycleAction, type RecycleRow, type RowAction } from '../../shared/recycle-view/recycle-view.component';
-import { changedId, matches, organizationEvents, organizationURL, tenantURL, type Organization } from './management.types';
 import { AccountsPageComponent } from './accounts-page.component';
-
-type Editor = { kind: 'create' | 'edit' | 'activity'; target?: Organization };
-const zones = ['UTC', ...Intl.supportedValuesOf('timeZone')];
-@Component({
-    standalone: true, selector: 'app-organizations-page',
-    imports: [FormsModule, NzButtonModule, NzInputModule, NzSelectModule, NzModalModule, NzAlertModule, NzIconModule, RecycleViewComponent, AccountsPageComponent],
-    changeDetection: ChangeDetectionStrategy.OnPush,
-    styleUrl: './management.css', templateUrl: './organization-page.component.html',
-})
+import { changedId, organizationEvents, organizationURL, tenantURL, type Organization } from './management.types';
+import { SchemaRendererComponent } from '../json-engine/schema-renderer.component';
+import { DirectoryFormComponent } from '../json-engine/directory-form.component';
+import { validateSchema, type Draft, type Entity, type SchemaRecord } from '../json-engine/schema';
+import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
+type Editor = {
+    kind: 'create' | 'edit' | 'activity';
+    target?: Organization;
+};
+@Component({ standalone: true, selector: 'app-organizations-page', imports: [NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, AccountsPageComponent, SchemaRendererComponent, DirectoryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, styleUrl: './management.css', templateUrl: './organization-page.component.html' })
 export class OrganizationPageComponent extends ManagementBase {
-    readonly filter = signal<'all' | 'active' | 'inactive'>('all');
+    readonly schemas = this.list<SchemaRecord>(() => this.has('enterprise.read') ? { url: '/api/json-engine/schemas/by-code/organizations', events: ['jsonengine.schema.updated'], single: true } : null);
+    readonly record = computed(() => this.schemas.rows().find(r => r.code === 'organizations'));
+    readonly usable = computed(() => { const r = this.record(); return r && validateSchema(r.schema, r.definition) ? r : null; });
     readonly selected = signal<Organization | null>(null);
-    readonly data = this.list<Organization>(() => this.selected() ? null : ({url: organizationURL, events: organizationEvents,entityReads:true,order:'createdAt'}));
-    readonly detail = this.list<Organization>(() => {
-        const selected = this.selected();
-        return selected ? {url:tenantURL(selected.id),events:organizationEvents,single:true,eventId:selected.id} : null;
-    });
-    readonly currentOrganization = computed(() => {const selected=this.selected();return selected ? this.detail.rows().find(o=>o.id===selected.id) ?? selected : null;});
+    readonly data = this.list<Organization>(() => this.usable() && !this.selected() ? { url: organizationURL, events: organizationEvents, entityReads: true, order: 'createdAt' } : null);
+    readonly detail = this.list<Organization>(() => { const selected = this.selected(); return this.usable() && selected ? { url: tenantURL(selected.id), events: organizationEvents, single: true, eventId: selected.id } : null; });
+    readonly current = computed(() => this.selected() ? this.detail.rows().find(o => o.id === this.selected()?.id) ?? this.selected() : null);
+    readonly entities = computed<Entity[]>(() => this.data.rows().map(o => ({ ...o })));
+    readonly entity = computed<Entity | null>(() => { const o = this.current(); return o ? { ...o } : null; });
     readonly editor = signal<Editor | null>(null);
-    draft = {name: '', description: '', timezone: 'UTC'};
-    zoneOptions = zones.map(zone => ({label:zone,value:zone}));
-    readonly rows = computed<RecycleRow[]>(() => this.data.rows().filter(o => matches(this.query(), o.name, o.description, o.timezone) && (this.filter() === 'all' || o.isActive === (this.filter() === 'active'))).map(o => {
-        const actions: RowAction[] = [];
-        if (this.has('enterprise.update')) actions.push({id:'edit', label:'Редактировать'});
-        if (this.has('enterprise.admin.manage')) actions.push({id:'admins', label:'Администраторы'});
-        if (this.has(o.isActive ? 'enterprise.deactivate' : 'enterprise.activate')) actions.push({id:'activity', label:o.isActive ? 'Деактивировать' : 'Активировать', danger:o.isActive});
-        return {id:o.id, cells:[{text:o.name,secondary:o.description},{text:o.timezone},{text:o.isActive?'Активна':'Неактивна',active:o.isActive},{text:new Date(o.createdAt).toLocaleDateString('ru-RU')}], actions};
-    }));
-    search(value: string): void { this.query.set(value);  }
-    status(value: 'all' | 'active' | 'inactive'): void { this.filter.set(value);  }
-    open(target?: Organization): void {
-        this.formError.set(''); this.success.set('');
-        this.draft = {name:target?.name ?? '',description:target?.description ?? '',timezone:target?.timezone ?? 'UTC'};
-        this.zoneOptions = (zones.includes(this.draft.timezone) ? zones : [this.draft.timezone,...zones]).map(zone => ({label:zone,value:zone}));
-        this.editor.set({kind:target?'edit':'create',target});
-    }
-    action(event: RecycleAction): void {
-        const target = this.data.rows().find(o => o.id === event.row);
-        if (!target || this.saving()) return;
-        if (event.action === 'admins' && this.has('enterprise.admin.manage')) this.selected.set(target);
-        else if (event.action === 'edit' && this.has('enterprise.update')) this.open(target);
-        else if (event.action === 'activity' && this.has(target.isActive?'enterprise.deactivate':'enterprise.activate')) {
-            this.formError.set(''); this.success.set(''); this.editor.set({kind:'activity',target});
-        }
-    }
-    close(): void { if (!this.saving()) { this.editor.set(null); this.formError.set(''); } }
+    readonly draft = signal<Draft>({});
+    readonly canCreate = computed(() => this.has('enterprise.create') && this.allowed('create'));
+    readonly relationAllowed = (key: string) => key === 'administrators' && this.has('enterprise.admin.manage');
+    allowed(action: string): boolean { return this.usable()?.schema.actions.includes(action) ?? false; }
+    readonly actionsFor = (item: Entity): RowAction[] => { const a: RowAction[] = []; if (this.allowed('edit') && this.has('enterprise.update'))
+        a.push({ id: 'edit', label: 'Редактировать' }); if (this.allowed('activity') && this.has(item['isActive'] === true ? 'enterprise.deactivate' : 'enterprise.activate'))
+        a.push({ id: 'activity', label: item['isActive'] === true ? 'Деактивировать' : 'Активировать', danger: item['isActive'] === true }); return a; };
+    openProfile(id: string): void { const o = this.data.rows().find(v => v.id === id); if (o)
+        this.selected.set(o); }
+    refresh(): void { if (this.selected())
+        this.detail.reset();
+    else
+        this.data.reset(); }
+    openEditor(target?: Organization): void { if (target ? (!this.allowed('edit') || !this.has('enterprise.update')) : !this.canCreate())
+        return; this.formError.set(''); this.success.set(''); this.draft.set({ name: target?.name ?? '', description: target?.description ?? '', timezone: target?.timezone ?? 'UTC' }); this.editor.set({ kind: target ? 'edit' : 'create', target }); }
+    action(e: RecycleAction): void { const target = this.selected() ? this.current() : this.data.rows().find(o => o.id === e.row); if (!target || target.id !== e.row || this.saving())
+        return; if (e.action === 'edit')
+        this.openEditor(target);
+    else if (e.action === 'activity' && this.allowed('activity') && this.has(target.isActive ? 'enterprise.deactivate' : 'enterprise.activate')) {
+        this.formError.set('');
+        this.success.set('');
+        this.editor.set({ kind: 'activity', target });
+    } }
+    close(): void { if (!this.saving()) {
+        this.editor.set(null);
+        this.formError.set('');
+    } }
     submit(): void {
-        const e = this.editor(); if (!e || this.saving()) return;
+        const e = this.editor();
+        if (!e || this.saving())
+            return;
+        const finish = (result: unknown) => { this.editor.set(null); if (this.selected())
+            this.detail.reset();
+        else {
+            const id = e.target?.id ?? changedId(result);
+            if (id)
+                this.data.refreshEntity(id);
+            else
+                this.data.reset();
+        } };
         if (e.kind === 'activity' && e.target) {
-            this.mutate(this.http.patch(`${tenantURL(e.target.id)}/activity`, {isActive:!e.target.isActive}), () => {this.editor.set(null);this.data.refreshEntity(e.target!.id);}, e.target.isActive?'Организация деактивирована.':'Организация активирована.'); return;
+            if (!this.allowed('activity') || !this.has(e.target.isActive ? 'enterprise.deactivate' : 'enterprise.activate'))
+                return;
+            this.mutate(this.http.patch(`${tenantURL(e.target.id)}/activity`, { isActive: !e.target.isActive }), finish, e.target.isActive ? 'Организация деактивирована.' : 'Организация активирована.');
+            return;
         }
-        const name = this.draft.name.trim(), description = this.draft.description.trim(), timezone = this.draft.timezone;
-        if (!name || Array.from(name).length > 200 || Array.from(description).length > 2000 || !timezone || name.includes('\0') || description.includes('\0')) { this.formError.set('Укажите наименование до 200 символов, описание до 2000 символов и часовой пояс.'); return; }
-        const body = {name,description,timezone};
-        const request = e.target ? this.http.put(tenantURL(e.target.id),body) : this.http.post(organizationURL,body);
-        this.mutate(request, result => {this.editor.set(null);const id=e.target?.id??changedId(result);if(id)this.data.refreshEntity(id);else this.data.reset();}, e.target?'Организация обновлена.':'Организация создана.');
+        if (e.target ? (!this.allowed('edit') || !this.has('enterprise.update')) : !this.canCreate())
+            return;
+        const d = this.draft(), name = (d['name'] ?? '').trim(), description = (d['description'] ?? '').trim(), timezone = d['timezone'] ?? '';
+        if (!name || Array.from(name).length > 200 || Array.from(description).length > 2000 || !timezone || name.includes('\0') || description.includes('\0')) {
+            this.formError.set('Укажите наименование до 200 символов, описание до 2000 символов и часовой пояс.');
+            return;
+        }
+        const body = { name, description, timezone };
+        this.mutate(e.target ? this.http.put(tenantURL(e.target.id), body) : this.http.post(organizationURL, body), finish, e.target ? 'Организация обновлена.' : 'Организация создана.');
     }
 }

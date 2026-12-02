@@ -1,6 +1,6 @@
-<section class="page">
-    @if (system()) { <button class="back" nz-button nzType="link" (click)="back.emit()"><nz-icon nzType="arrow-left" /> Организации</button> }
-    <header class="heading"><div><h1>{{system()?'Администраторы':'Пользователи'}}</h1><p>{{system()?organization()?.name:'Управление учётными записями организации'}}</p></div>
+<section [class.page]="!embedded()">
+    @if (system() && !embedded()) { <button class="back" nz-button nzType="link" (click)="back.emit()"><nz-icon nzType="arrow-left" /> Организации</button> }
+    <header class="heading"><div>@if(!embedded()){<h1>{{system()?'Администраторы':'Пользователи'}}</h1><p>{{system()?organization()?.name:'Управление учётными записями организации'}}</p>}</div>
         @if (canCreate()) { <button nz-button nzType="primary" (click)="open('create')"><nz-icon nzType="plus" /> {{system()?'Создать администратора':'Создать пользователя'}}</button> }
     </header>
     @if (system() && organizationConfirmed() && organization()?.isActive===false) { <nz-alert class="notice" nzType="info" nzShowIcon nzMessage="Организация неактивна. Создание новых администраторов недоступно." /> }

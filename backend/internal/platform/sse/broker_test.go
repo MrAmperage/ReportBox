@@ -104,3 +104,20 @@ func TestAdministratorNotificationPolicy(t *testing.T) {
 		t.Fatal("missing scope projected")
 	}
 }
+
+func TestJsonEnginePolicy(t *testing.T) {
+	e := events.Event{Type: "jsonengine.schema.updated", Data: `{"id":"` + uuid.NewString() + `","schema":{"secret":true}}`}
+	if !(audience{system: true, grants: map[string]bool{"jsonengine.manage": true}}).allows(e) {
+		t.Fatal("System schema event denied")
+	}
+	if (audience{system: true, grants: map[string]bool{"enterprise.read": true}}).allows(e) {
+		t.Fatal("event without management grant")
+	}
+	if (audience{enterpriseID: uuid.NewString(), grants: map[string]bool{"jsonengine.manage": true}}).allows(e) {
+		t.Fatal("tenant schema event")
+	}
+	data, ok := project(e)
+	if !ok || len(data) != 45 {
+		t.Fatalf("unexpected projection: %s %t", data, ok)
+	}
+}

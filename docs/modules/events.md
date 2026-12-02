@@ -24,6 +24,7 @@ SSE принимает только явно описанные в `policy.go` �
 
 | Тип | Scope | Permission | ID |
 |---|---|---|---|
+| jsonengine.schema.updated | global | jsonengine.manage | schema UUID |
 | enterprise.admin.changed | scoped global | enterprise.admin.manage | user + enterpriseId |
 | enterprise.created | global | enterprise.read | enterprise |
 | enterprise.updated | global | enterprise.read | enterprise |

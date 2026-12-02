@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateSchema,filterEntities,formatField} from '../src/app/modules/json-engine/schema.ts';
+const d={code:'organizations',fields:[{key:'name',type:'string',editable:true,required:true},{key:'isActive',type:'status'}],actions:[{key:'edit'}],relations:[{key:'administrators'}]};
+const schema=()=>({title:'Организации',columns:[{field:'name',label:'Имя',width:200,sortable:true}],search:['name'],filters:['isActive'],profile:{titleField:'name',tabs:[{id:'main',label:'Основное',blocks:[{kind:'fields',label:'Сведения',columns:2,fields:[{field:'name',label:'Имя'}]}]}]},form:[{field:'name',label:'Имя'}],actions:['edit']});
+test('schema validation rejects unknown fields, missing required fields, invalid layout and actions',()=>{assert.equal(validateSchema(schema(),d),true);for(const edit of [s=>s.columns[0].field='passwordHash',s=>s.form=[],s=>s.columns[0].width=0,s=>s.actions=['delete'],s=>s.filters=['name'],s=>s.search=null,s=>s.profile.tabs=[]]){const s=schema();edit(s);assert.equal(validateSchema(s,d),false)}});
+test('schema projections filter and sort local rows without modifying input',()=>{const rows=[{id:'b',name:'Бета',isActive:false},{id:'a',name:'Альфа',isActive:true}];assert.deepEqual(filterEntities(rows,schema(),'АЛЬ',{isActive:'active'},'',1).map(r=>r.id),['a']);assert.deepEqual(filterEntities(rows,schema(),'',{},'name',1).map(r=>r.id),['a','b']);assert.equal(rows[0].id,'b');assert.equal(formatField(true,{type:'status',trueLabel:'Активна'}),'Активна')});

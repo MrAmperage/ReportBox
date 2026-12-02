@@ -5,6 +5,8 @@ import (
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
+	"github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine"
+	jsonorganizations "github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine/organizations"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/config"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
@@ -23,6 +25,8 @@ func options() []fx.Option {
 		events.Module,
 		enterprise.Module,
 		authentication.Module,
+		jsonengine.Module,
+		jsonorganizations.Module,
 		sse.Module,
 		fx.Invoke(httpserver.Register),
 	}

@@ -13,6 +13,7 @@ type policy struct {
 }
 
 var policies = map[string]policy{
+	"jsonengine.schema.updated":   {"jsonengine.manage", true},
 	"enterprise.admin.changed":    {"enterprise.admin.manage", true},
 	"enterprise.created":          {"enterprise.read", true},
 	"enterprise.updated":          {"enterprise.read", true},
