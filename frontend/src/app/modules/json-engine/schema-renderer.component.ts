@@ -9,7 +9,7 @@ import { NzTabsModule } from 'ng-zorro-antd/tabs';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { RecycleViewComponent, type RecycleRow, type RowAction, type RecycleAction } from '../../shared/recycle-view/recycle-view.component';
-import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, type DirectorySchema, type Definition, type Entity } from './schema';
+import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, type DirectorySchema, type Definition, type Entity, type Tab } from './schema';
 @Component({
     selector: 'app-schema-renderer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [FormsModule, NgTemplateOutlet, NzButtonModule, NzInputModule, NzSelectModule, NzBadgeModule, NzTabsModule, NzAlertModule, NzSpinModule, RecycleViewComponent],
@@ -23,7 +23,7 @@ import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, 
   <div class="head"><div><button nz-button nzType="link" (click)="back.emit()">← {{schema().title}}</button><h1>{{value(item,schema().profile.titleField)}}</h1></div><div class="actions">@for(a of actionsFor()(item);track a.id){<button nz-button [nzDanger]="a.danger??false" (click)="action.emit({row:item.id,action:a.id})">{{a.label}}</button>}</div></div>
   @if(error()){<nz-alert nzType="warning" nzShowIcon [nzMessage]="error()"/><button nz-button (click)="refresh.emit()">Повторить</button>}
   @if(busy()&&!ready()){<nz-spin nzSimple/>}
-    <nz-tabset [nzSelectedIndex]="tabIndex()" (nzSelectedIndexChange)="selectedTab.set($event)">
+    <nz-tabs [nzSelectedIndex]="tabIndex()" (nzSelectedIndexChange)="selectedTab.set($event)">
       @for(tab of tabs();track tab.id){<nz-tab [nzTitle]="tab.label">
         @if(tab.id===activeTab()?.id){
           @for(block of tab.blocks;track $index){
@@ -35,12 +35,12 @@ import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, 
           }
         }
       </nz-tab>}
-    </nz-tabset>
+    </nz-tabs>
 }@else{
   <div class="head"><h1>{{schema().title}}</h1>@if(canCreate()){<button nz-button nzType="primary" (click)="create.emit()">{{definition().createLabel??'Создать'}}</button>}</div>
   <div class="toolbar">
     @if(schema().search.length){<input nz-input placeholder="Поиск" aria-label="Поиск" [ngModel]="query()" (ngModelChange)="query.set($event)"/>}
-    @for(key of schema().filters;track key){<nz-select [ngModel]="filterValues()[key]??'all'" (ngModelChange)="setFilter(key,$event)" [attr.aria-label]="label(key)"><nz-option nzValue="all" [nzLabel]="label(key)+': все'"/><nz-option nzValue="active" [nzLabel]="filterLabel(key,true)"/><nz-option nzValue="inactive" [nzLabel]="filterLabel(key,false)"/></nz-select>}
+    @for(key of schema().filters;track key){<nz-select [ngModel]="filterValue(key)" (ngModelChange)="setFilter(key,$event)" [attr.aria-label]="label(key)"><nz-option nzValue="all" [nzLabel]="label(key)+': все'"/><nz-option nzValue="active" [nzLabel]="filterLabel(key,true)"/><nz-option nzValue="inactive" [nzLabel]="filterLabel(key,false)"/></nz-select>}
     @if(sortable().length){<nz-select [ngModel]="sort()" (ngModelChange)="sort.set($event)" aria-label="Сортировка"><nz-option nzValue="" nzLabel="Без сортировки"/>@for(c of sortable();track c.field){<nz-option [nzValue]="c.field" [nzLabel]="c.label"/>}</nz-select>@if(sort()){<button nz-button (click)="direction.update(reverse)" aria-label="Направление сортировки">{{direction()===1?'↑':'↓'}}</button>}}
     <span class="spacer"></span><button nz-button (click)="refresh.emit()">Обновить</button>
   </div>
@@ -91,12 +91,13 @@ export class SchemaRendererComponent {
     }
     readonly tabs = computed(() => this.schema().profile.tabs.map(t => ({ ...t, blocks: t.blocks.filter(b => b.kind === 'fields' || this.relationAllowed()(b.relation ?? '')) })).filter(t => t.blocks.length));
     readonly tabIndex = computed(() => Math.min(this.selectedTab(), Math.max(0, this.tabs().length - 1)));
-    readonly activeTab = computed(() => this.tabs()[this.tabIndex()]);
+    readonly activeTab = computed<Tab | undefined>(() => this.tabs()[this.tabIndex()]);
     readonly headers = computed(() => this.schema().columns.map(c => c.label));
     readonly columns = computed(() => this.schema().columns.map(c => `minmax(${c.width}px,1fr)`).join(' ') + ' 76px');
     readonly minWidth = computed(() => this.schema().columns.reduce((n, c) => n + c.width, 0) + 76 + 32 + 12 * this.schema().columns.length);
     readonly sortable = computed(() => this.schema().columns.filter(c => c.sortable));
     readonly projected = computed<RecycleRow[]>(() => filterEntities(this.rows(), this.schema(), this.query(), this.filterValues(), this.sort(), this.direction()).map(row => ({ id: row.id, cells: this.schema().columns.map(c => ({ text: this.value(row, c.field), ...(this.type(c.field) === 'status' ? { active: row[c.field] === true } : {}) })), actions: this.actionsFor()(row) })));
+    filterValue(key: string): string { return this.filterValues()[key] ?? 'all'; }
     setFilter(key: string, value: string): void { this.filterValues.update(v => ({ ...v, [key]: value })); }
     type(key: string): string { return fieldDefinition(this.definition(), key)?.type ?? ''; }
     filterLabel(key: string, value: boolean): string {
