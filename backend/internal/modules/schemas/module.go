@@ -1,7 +1,6 @@
 package schemas
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -45,18 +44,14 @@ type service struct {
 }
 type params struct {
 	fx.In
-	Lifecycle fx.Lifecycle
-	DB        *database.Database
-	Auth      *authentication.Service
-	Bus       *events.Bus
-	Log       *slog.Logger
-	Checkers  []ReferenceChecker `group:"schema_references"`
+	Auth     *authentication.Service
+	Bus      *events.Bus
+	Log      *slog.Logger
+	Checkers []ReferenceChecker `group:"schema_references"`
 }
 
-func newService(p params) (*service, error) {
-	s := &service{auth: p.Auth, bus: p.Bus, log: p.Log, checkers: p.Checkers}
-	p.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error { return p.DB.ORM.WithContext(ctx).Transaction(s.convertLegacy) }})
-	return s, nil
+func newService(p params) *service {
+	return &service{auth: p.Auth, bus: p.Bus, log: p.Log, checkers: p.Checkers}
 }
 func definitions() []authentication.Definition {
 	return []authentication.Definition{{Code: manage, Name: "Управление схемами", Global: true, DefaultSystem: true}}

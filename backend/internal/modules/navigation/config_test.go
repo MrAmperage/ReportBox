@@ -36,7 +36,7 @@ func TestConfigurationAndAccess(t *testing.T) {
 		t.Fatal("accepted cycle")
 	}
 	bad = leaf
-	bad.Route = "json-engine"
+	bad.Route = "schema-designer"
 	if validate([]Item{g, bad}, schemas) == nil {
 		t.Fatal("accepted reserved route")
 	}

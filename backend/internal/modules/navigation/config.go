@@ -3,7 +3,6 @@ package navigation
 import (
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -20,7 +19,7 @@ var configID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
 var slug = regexp.MustCompile(`^[a-z][a-z0-9-]{0,79}$`)
 var permissionPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,99}$`)
 var icons = map[string]bool{"bank": true, "team": true, "safety-certificate": true, "setting": true, "appstore": true, "folder": true, "global": true, "table": true}
-var reservedRoutes = map[string]bool{"json-engine": true, "navigation-editor": true}
+var reservedRoutes = map[string]bool{"schema-designer": true, "navigation-editor": true}
 
 type Item struct {
 	ID           uuid.UUID  `json:"id"`
@@ -150,45 +149,4 @@ func visible(items []Item, scope string, has func(string) bool, schemas map[uuid
 		return out
 	}
 	return walk(uuid.Nil, 0)
-}
-
-// One-time import of the previous static menu. No new schema is generated.
-func initialItems(schemas map[uuid.UUID]schemastore.NavigationSchemaInfo) []Item {
-	out := []Item{}
-	ordered := make([]schemastore.NavigationSchemaInfo, 0, len(schemas))
-	for _, s := range schemas {
-		ordered = append(ordered, s)
-	}
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID.String() < ordered[j].ID.String() })
-	used := map[string]bool{}
-	for _, s := range ordered {
-		if used[s.Source] {
-			continue
-		}
-		used[s.Source] = true
-		item := Item{ID: uuid.New(), Type: "schema", Scope: s.Scope, Permissions: []string{s.Permission}}
-		id := s.ID
-		item.SchemaID = &id
-		switch s.Source {
-		case "organizations":
-			item.Title = "Организации"
-			item.Icon = "bank"
-			item.Route = "enterprises"
-			item.Order = 10
-		case "users":
-			item.Title = "Пользователи"
-			item.Icon = "team"
-			item.Route = "users"
-			item.Order = 20
-		case "roles":
-			item.Title = "Роли и полномочия"
-			item.Icon = "safety-certificate"
-			item.Route = "roles"
-			item.Order = 30
-		default:
-			continue
-		}
-		out = append(out, item)
-	}
-	return out
 }

@@ -306,75 +306,27 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	call(http.MethodPut, "/api/navigation/config", system, []nav.Item{}, true, 200, nil)
 	call(http.MethodDelete, usersPath, system, nil, true, 200, nil)
 	call(http.MethodGet, usersPath, adminToken, nil, false, 404, nil)
-	// Simulate the old storage format on this isolated test schema. The startup conversion
-	// must keep UUIDs, names, linked schemas and timestamps, then import the old menu once.
+	// An intentionally empty menu remains empty across a restart, even if schemas exist.
 	stop(app)
 	app = nil
-	for _, sql := range []string{"DELETE FROM workspace_navigation", "DELETE FROM schemas", "CREATE TABLE json_engine_schemas (id uuid PRIMARY KEY, code varchar(100) UNIQUE NOT NULL, revision bigint NOT NULL, schema jsonb NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL)"} {
-		if err := db.WithContext(ctx).Exec(sql).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	legacyAdmin, legacyOrg := uuid.New(), uuid.New()
-	createdAt := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
-	legacyInsert := func(id uuid.UUID, doc map[string]any) {
-		source := doc["source"]
-		delete(doc, "source")
-		delete(doc, "type")
-		raw, err := json.Marshal(doc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = db.WithContext(ctx).Exec("INSERT INTO json_engine_schemas (id,code,revision,schema,created_at,updated_at) VALUES (?,?,7,CAST(? AS jsonb),?,?)", id, source, string(raw), createdAt, createdAt).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	legacyInsert(legacyAdmin, makeSchema("administrators"))
-	oldDoc := makeSchema("organizations")
-	oldDoc["profile"] = map[string]any{"tabs": []any{map[string]any{"blocks": []any{map[string]any{"kind": "relation", "relation": "administrators"}}}}}
-	legacyInsert(legacyOrg, oldDoc)
 	app = start()
-	var converted j.Record
-	call(http.MethodGet, base+"/"+legacyOrg.String(), system, nil, false, 200, &converted)
-	if converted.ID != legacyOrg || converted.Name != oldDoc["title"] || doc(converted)["type"] != "dictionary" || doc(converted)["source"] != "organizations" || !converted.CreatedAt.Equal(createdAt) || !converted.UpdatedAt.Equal(createdAt) {
-		t.Fatal("legacy conversion lost schema metadata")
+	call(http.MethodGet, "/api/navigation/config", system, nil, false, 200, &menu)
+	if len(menu) != 0 {
+		t.Fatal("restart repopulated empty menu")
 	}
-	if !strings.Contains(string(converted.Schema), legacyAdmin.String()) {
-		t.Fatal("legacy link missing")
-	}
-	if db.Migrator().HasTable("json_engine_schemas") {
-		t.Fatal("legacy table remains")
-	}
-	call(http.MethodGet, "/api/navigation/items", system, nil, false, 200, &menu)
-	if len(menu) != 1 || menu[0].SchemaID == nil || *menu[0].SchemaID != legacyOrg {
-		t.Fatal("legacy menu not imported")
-	}
-
-	// Also cover upgrades from the intermediate UUID/name schema table with configured menu.
+	// A missing configuration record initializes to an empty menu, not inferred schema sections.
 	stop(app)
 	app = nil
-	if err := db.WithContext(ctx).Exec("ALTER TABLE schemas RENAME TO json_engine_schemas").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.WithContext(ctx).AutoMigrate(&j.Record{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.WithContext(ctx).Exec(`UPDATE workspace_navigation SET items = items || CAST(? AS jsonb)`, `[ {"id":"`+uuid.NewString()+`","parentId":null,"type":"component","title":"Конструктор","icon":"setting","order":90,"scope":"global","permissions":["jsonengine.manage"],"route":"custom-designer","componentKey":"schema-designer"} ]`).Error; err != nil {
+	if err := db.WithContext(ctx).Where("1 = 1").Delete(&nav.Record{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	app = start()
-	call(http.MethodGet, base+"/"+legacyOrg.String(), system, nil, false, 200, &converted)
-	if converted.ID != legacyOrg || !converted.CreatedAt.Equal(createdAt) {
-		t.Fatal("intermediate table conversion lost UUID or timestamp")
+	call(http.MethodGet, "/api/navigation/config", system, nil, false, 200, &menu)
+	if menu == nil || len(menu) != 0 {
+		t.Fatal("new menu configuration must be an empty array")
 	}
-	call(http.MethodGet, "/api/navigation/items", system, nil, false, 200, &menu)
-	if len(menu) != 2 {
-		t.Fatal("existing menu was not preserved")
+	call(http.MethodGet, path, system, nil, false, 200, &fetched)
+	if fetched.ID != initial.ID || fetched.Name != "Новое имя" || doc(fetched)["title"] != modified["title"] {
+		t.Fatal("initializing menu modified existing schema")
 	}
-	for _, item := range menu {
-		if item.ComponentKey == "schema-designer" && (len(item.Permissions) != 1 || item.Permissions[0] != "schema.manage") {
-			t.Fatal("old menu grant was not converted")
-		}
-	}
-
 }

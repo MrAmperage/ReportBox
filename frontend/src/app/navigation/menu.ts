@@ -13,7 +13,7 @@ export interface ComponentDefinition {
     readonly loadComponent: () => Promise<Type<unknown>>;
 }
 export const menuIcons = ['bank','team','safety-certificate','setting','appstore','folder','global','table'] as const;
-export const reservedRoutes = ['json-engine','navigation-editor'] as const;
+export const reservedRoutes = ['schema-designer','navigation-editor'] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const slug = /^[a-z][a-z0-9-]{0,79}$/;
 const validId = (id: string | undefined | null): id is string => !!id && uuid.test(id) && id !== '00000000-0000-0000-0000-000000000000';

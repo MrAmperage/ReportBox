@@ -50,44 +50,8 @@ type params struct {
 func newService(p params) *service {
 	s := &service{p.Auth, p.Schemas, p.Bus, p.Log}
 	p.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error {
-		return p.DB.ORM.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var r Record
-			err := tx.First(&r, "id = ?", configID).Error
-			if err == nil {
-				changed := false
-				for i := range r.Items {
-					grants := []string{}
-					seen := map[string]bool{}
-					for _, p := range r.Items[i].Permissions {
-						if p == "jsonengine.manage" {
-							p = "schema.manage"
-							changed = true
-						}
-						if !seen[p] {
-							grants = append(grants, p)
-							seen[p] = true
-						}
-					}
-					r.Items[i].Permissions = grants
-				}
-				if changed {
-					return tx.Model(&r).Select("Items", "UpdatedAt").Updates(&r).Error
-				}
-				return nil
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			schemas, err := s.schemas.RootSchemas(tx)
-			if err != nil {
-				return err
-			}
-			items := initialItems(schemas)
-			if err = validate(items, schemas); err != nil {
-				return err
-			}
-			return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&Record{ID: configID, Items: items}).Error
-		})
+		// Initialize only the empty configuration. Never replace saved menu items.
+		return p.DB.ORM.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&Record{ID: configID, Items: []Item{}}).Error
 	}})
 	return s
 }

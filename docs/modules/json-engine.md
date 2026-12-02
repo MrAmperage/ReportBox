@@ -39,4 +39,4 @@ JsonEngine существует только на frontend. Backend-модуль
 
 ## Проверки
 
-Backend-проверки описаны в [Schemas](schemas.md#проверки). `frontend/tests/json-engine.test.mjs`, `json-engine-sources.test.mjs` проверяют чистые функции и регистрацию. Не считать pure-тесты проверкой Angular templates или PostgreSQL. Перед deploy — CI с PostgreSQL и Angular production build; отдельно проверить все четыре справочника, создание/сохранение/удаление схем, смену source через создание новой схемы, две вкладки, связи, SSE, preview, доступы, пустую установку и обновление копии старой БД.
+Backend-проверки описаны в [Schemas](schemas.md#проверки). `frontend/tests/json-engine.test.mjs`, `json-engine-sources.test.mjs` проверяют чистые функции и регистрацию. Не считать pure-тесты проверкой Angular templates или PostgreSQL. Перед deploy — CI с PostgreSQL и Angular production build; отдельно проверить все четыре справочника, создание/сохранение/удаление схем, смену source через создание новой схемы, две вкладки, связи, SSE, preview, доступы, пустую установку и сохранение актуальной конфигурации при повторном запуске.
