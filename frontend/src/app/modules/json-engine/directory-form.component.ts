@@ -9,7 +9,7 @@ let nextForm = 0;
     selector: 'app-directory-form', standalone: true, imports: [FormsModule, NzInputModule, NzSelectModule], changeDetection: ChangeDetectionStrategy.OnPush,
     template: `@for(f of fields();track f.field){@if(meta(f.field);as m){<div class="field"><label [for]="fieldId(f.field)">{{f.label}} @if(m.required){<span class="required">*</span>}</label>
 @switch(m.type){
- @case('textarea'){<textarea nz-input [id]="fieldId(f.field)" rows="4" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [maxlength]="m.maxLength||2000" [disabled]="disabled()"/>}
+ @case('textarea'){<textarea nz-input [id]="fieldId(f.field)" rows="4" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [maxlength]="m.maxLength||2000" [disabled]="disabled()"></textarea>}
  @case('timezone'){<nz-select [nzId]="fieldId(f.field)" nzShowSearch [nzOptions]="zoneOptions(text(f.field))" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [nzDisabled]="disabled()"/>}
  @case('reference'){<nz-select [nzId]="fieldId(f.field)" nzShowSearch nzPlaceHolder="Выберите значение" [nzOptions]="options()[f.field]||[]" [ngModel]="text(f.field)||null" (ngModelChange)="change(f.field,$event??'')" [nzDisabled]="disabled()||optionsBusy()" [nzLoading]="optionsBusy()"/>}
  @case('multiselect'){<nz-select [nzId]="fieldId(f.field)" nzMode="multiple" nzShowSearch nzPlaceHolder="Выберите значения" [nzOptions]="options()[f.field]||[]" [ngModel]="list(f.field)" (ngModelChange)="change(f.field,$event)" [nzDisabled]="disabled()||optionsBusy()" [nzLoading]="optionsBusy()" [nzMaxTagCount]="3"/>}
