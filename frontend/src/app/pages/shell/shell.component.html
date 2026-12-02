@@ -1,37 +1,26 @@
 @if (auth.Principal(); as principal) {
     <nz-layout class="workspace">
         <nz-header class="workspace-top">
-            <app-workspace-header [principal]="principal" [pending]="pending()" [collapsed]="collapsed()"
-                (logout)="Logout()" (toggleNavigation)="ToggleNavigation()" />
+            <app-workspace-header [principal]="principal" [pending]="pending()" [collapsed]="collapsed()" (logout)="Logout()" (toggleNavigation)="ToggleNavigation()" />
         </nz-header>
         <nz-layout class="workspace-body" (keydown.escape)="CloseMobileNavigation()">
-            @if (mobile() && !collapsed()) {
-                <button type="button" class="mobile-backdrop" aria-label="Закрыть меню" (click)="CloseMobileNavigation()"></button>
-            }
-            <nz-sider class="workspace-sider" nzTheme="dark" [nzWidth]="248" [nzCollapsedWidth]="64"
-                [nzCollapsed]="collapsed()" [nzTrigger]="null" [class.mobile-hidden]="mobile() && collapsed()">
-                <app-workspace-sidebar [nodes]="nodes()" [selectedRoute]="selectedRoute()" [collapsed]="collapsed()"
-                    (toggle)="ToggleNavigation()" (selected)="CloseMobileNavigation()" />
+            @if (mobile() && !collapsed()) { <button type="button" class="mobile-backdrop" aria-label="Закрыть меню" (click)="CloseMobileNavigation()"></button> }
+            <nz-sider class="workspace-sider" nzTheme="dark" [nzWidth]="248" [nzCollapsedWidth]="64" [nzCollapsed]="collapsed()" [nzTrigger]="null" [class.mobile-hidden]="mobile() && collapsed()">
+                <app-workspace-sidebar [nodes]="nodes()" [selectedRoute]="selectedRoute()" [collapsed]="collapsed()" (toggle)="ToggleNavigation()" (selected)="CloseMobileNavigation()" />
             </nz-sider>
             <nz-content class="workspace-content" [attr.inert]="mobile() && !collapsed() ? '' : null">
                 <main>
-                    @for (section of activeSections(); track section.id) {
-                        <app-workspace-section [section]="section" />
-                    } @empty {
+                    @if (menu.error()) { <div class="unavailable"><nz-alert nzType="warning" nzShowIcon [nzMessage]="menu.error()"/><button nz-button (click)="menu.retry()">Повторить загрузку меню</button></div> }
+                    @for (section of activeSections(); track section.id) { <app-workspace-section [section]="section" /> }
+                    @empty {
                         <section class="unavailable">
-                            @if (requestedRoute() !== null) {
-                                <h1>Раздел недоступен</h1>
-                                <p>Выберите доступный раздел в меню или обратитесь к администратору.</p>
-                            } @else {
-                                <h1>Рабочее пространство</h1>
-                                <p>Нет доступных разделов. Обратитесь к администратору.</p>
-                            }
+                            @if (!menu.ready() && !menu.error()) {<nz-spin nzSimple/>}
+                            @else if (requestedRoute() !== null) {<h1>Раздел недоступен</h1><p>Выберите доступный раздел в меню или обратитесь к администратору.</p>}
+                            @else {<h1>Рабочее пространство</h1><p>Нет доступных разделов. Обратитесь к администратору.</p>}
                         </section>
                     }
                 </main>
             </nz-content>
         </nz-layout>
     </nz-layout>
-} @else {
-    <div class="loading" role="status" aria-label="Проверка входа"><nz-spin nzSimple /></div>
-}
+} @else {<div class="loading" role="status" aria-label="Проверка входа"><nz-spin nzSimple /></div>}

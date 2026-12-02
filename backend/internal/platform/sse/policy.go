@@ -2,6 +2,7 @@ package sse
 
 import (
 	"encoding/json"
+
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/google/uuid"
@@ -13,30 +14,12 @@ type policy struct {
 }
 
 var policies = map[string]policy{
-	"jsonengine.schema.updated":   {"jsonengine.manage", true},
-	"enterprise.admin.changed":    {"enterprise.admin.manage", true},
-	"enterprise.created":          {"enterprise.read", true},
-	"enterprise.updated":          {"enterprise.read", true},
-	"enterprise.activity.changed": {"enterprise.read", true},
-	"user.created":                {"user.read", false},
-	"user.updated":                {"user.read", false},
-	"user.activity.changed":       {"user.read", false},
-	"role.created":                {"role.read", false},
-	"role.updated":                {"role.read", false},
-	"role.deleted":                {"role.read", false},
-	"auth.permissions.changed":    {"role.read", false},
+	"schema.changed":           {"schema.manage", true},
+	"enterprise.admin.changed": {"enterprise.admin.manage", true}, "enterprise.created": {"enterprise.read", true}, "enterprise.updated": {"enterprise.read", true}, "enterprise.activity.changed": {"enterprise.read", true},
+	"user.created": {"user.read", false}, "user.updated": {"user.read", false}, "user.activity.changed": {"user.read", false}, "role.created": {"role.read", false}, "role.updated": {"role.read", false}, "role.deleted": {"role.read", false}, "auth.permissions.changed": {"role.read", false},
 }
+var schemaReaderPolicies = map[string]policy{"schema.organizations.changed": {"enterprise.read", true}, "schema.administrators.changed": {"enterprise.admin.manage", true}, "schema.users.changed": {"user.read", false}, "schema.roles.changed": {"role.read", false}}
 
-// These are shared UI definitions, not tenant entity events. The empty scope
-// is intentional: every reader of that source sees the same schema UUID.
-var schemaReaderPolicies = map[string]policy{
-	"jsonengine.schema.organizations.updated":  {"enterprise.read", true},
-	"jsonengine.schema.administrators.updated": {"enterprise.admin.manage", true},
-	"jsonengine.schema.users.updated":          {"user.read", false},
-	"jsonengine.schema.roles.updated":          {"role.read", false},
-}
-
-// Capture only the identity and permission set needed by the broker.
 type audience struct {
 	userID       string
 	enterpriseID string
@@ -57,6 +40,9 @@ func audienceFor(p authentication.Principal) audience {
 	return a
 }
 func (a audience) allows(e events.Event) bool {
+	if e.Type == "navigation.changed" {
+		return e.Scope == (events.Scope{}) && a.userID != "" && ((a.system && a.enterpriseID == "") || (!a.system && a.enterpriseID != ""))
+	}
 	if rule, ok := schemaReaderPolicies[e.Type]; ok {
 		if e.Scope.EnterpriseID != "" || e.Scope.UserID != "" || !a.grants[rule.permission] {
 			return false
@@ -83,13 +69,18 @@ func (a audience) allows(e events.Event) bool {
 	return !a.system && a.enterpriseID != "" && a.enterpriseID == e.Scope.EnterpriseID
 }
 
-// Public DTO, intentionally not the original payload. Extend explicitly for new event types.
 type publicChange struct {
 	ID           uuid.UUID `json:"id"`
 	EnterpriseID string    `json:"enterpriseId,omitempty"`
 }
 
 func project(e events.Event) ([]byte, bool) {
+	if e.Type == "navigation.changed" {
+		if e.Scope != (events.Scope{}) {
+			return nil, false
+		}
+		return []byte(`{"id":"00000000-0000-0000-0000-000000000001"}`), true
+	}
 	if _, ok := policies[e.Type]; !ok {
 		if _, reader := schemaReaderPolicies[e.Type]; !reader || e.Scope.EnterpriseID != "" || e.Scope.UserID != "" {
 			return nil, false
@@ -99,7 +90,6 @@ func project(e events.Event) ([]byte, bool) {
 	if json.Unmarshal([]byte(e.Data), &d) != nil || d.ID == uuid.Nil {
 		return nil, false
 	}
-	// Discard any payload-supplied scope; only the trusted bus envelope may supply it.
 	d.EnterpriseID = ""
 	if e.Type == "enterprise.admin.changed" {
 		eid, err := uuid.Parse(e.Scope.EnterpriseID)

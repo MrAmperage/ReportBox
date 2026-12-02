@@ -1,0 +1,20 @@
+<section [class.page]="!embedded()">
+ @if(schemas.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="schemas.error()"/><button nz-button (click)="schemas.retry()">Повторить</button>}
+ @else if(usable();as r){
+  @if(notice()){<nz-alert class="notice" nzType="warning" nzShowIcon [nzMessage]="notice()"/>}
+  @if(success()){<nz-alert class="notice" nzType="success" nzShowIcon nzCloseable [nzMessage]="success()" (nzOnClose)="success.set('')"/>}
+  <app-schema-renderer [schema]="r.schema" [definition]="r.definition" [rows]="entities()" [entity]="entity()" [profile]="selected() !== null" [ready]="selected()?detail.ready():data.ready()" [busy]="selected()?detail.busy():data.busy()" [error]="selected()?detail.error():data.error()" [canCreate]="canCreate()" [actionsFor]="actionsFor" [relationAllowed]="relationAllowed" [relationTemplate]="linked" (open)="openProfile($event)" (back)="back()" (create)="open('create')" (action)="action($event)" (refresh)="refresh()"/>
+  <ng-template #linked let-key>@if(relatedInputs(key);as inputs){<ng-container *ngComponentOutlet="self; inputs: inputs"/>}</ng-template>
+  @if(dialog();as d){<nz-modal [nzVisible]="true" nzCentered [nzWidth]="560" [nzTitle]="d.title" [nzOkText]="d.ok" nzCancelText="Отмена" [nzOkLoading]="saving()" [nzOkDanger]="d.danger??false" [nzMaskClosable]="false" [nzKeyboard]="!saving()" [nzClosable]="!saving()" [nzCancelDisabled]="saving()" (nzOnCancel)="close()" (nzOnOk)="submit()"><ng-container *nzModalContent>
+   <div class="modal-form">
+    @if(d.text){<p>{{d.text}}</p>}
+    @if(d.mode){<app-dictionary-form [fields]="formFields()" [definition]="r.definition" [draft]="draft()" [options]="options()" [optionsBusy]="optionsBusy()" [disabled]="saving()" (changed)="draft.set($event)"/>}
+    @if(d.hint){<p class="hint">{{d.hint}}</p>}
+    @for(problem of lookupErrors();track problem.key){<nz-alert nzType="error" nzShowIcon [nzMessage]="problem.error"/><button nz-button (click)="retryLookup(problem.key)">Повторить</button>}
+    @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}
+   </div>
+  </ng-container></nz-modal>}
+ }@else if(schemas.ready()){<nz-alert nzType="error" nzShowIcon nzMessage="Не удалось открыть схему справочника. Проверьте её настройки или обратитесь к администратору."/>}
+ @else if(!definitionAvailable()){<nz-alert nzType="warning" nzShowIcon nzMessage="Справочник недоступен. Проверьте свои права или обратитесь к администратору."/>}
+ @else{<nz-spin nzSimple/>}
+</section>

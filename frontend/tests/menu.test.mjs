@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createComponentRegistry,projectMenu,validMenu} from '../src/app/navigation/menu.ts';
+import {visibleNavigation,findSection} from '../src/app/navigation/navigation.ts';
+const G='11111111-1111-4111-8111-111111111111', S='22222222-2222-4222-8222-222222222222', C='33333333-3333-4333-8333-333333333333', T='44444444-4444-4444-8444-444444444444';
+let loads=0;const loader=async()=>{loads++;};
+const registry=createComponentRegistry([{key:'custom-page',name:'Компонент',scope:'enterprise',permissions:['role.read'],loadComponent:loader}]);
+const group={id:G,parentId:null,type:'group',title:'Группа',icon:'folder',order:1,scope:'enterprise',permissions:[]};
+const schema={id:S,parentId:G,type:'schema',title:'Справочник',icon:'table',order:1,scope:'enterprise',permissions:['user.read'],route:'users',schemaId:T};
+const component={id:C,parentId:G,type:'component',title:'Компонент',icon:'appstore',order:2,scope:'enterprise',permissions:['role.read'],route:'custom-page',componentKey:'custom-page'};
+const targets=[{id:T,scope:'enterprise',permission:'user.read'}], permissions=[{id:'user.read',name:'Пользователи',global:false},{id:'role.read',name:'Роли',global:false}];
+const principal=(grants)=>({user:{id:'u',isActive:true,enterpriseId:'t'},role:{kind:'custom',enterpriseId:'t'},permissions:grants});
+test('group, schema and component project to trusted lazy loaders without loading them',()=>{assert.equal(validMenu([group,schema,component],registry,targets,permissions),true);const nodes=projectMenu([group,schema,component],registry,loader);assert.equal(nodes[0].kind,'group');assert.deepEqual(nodes[0].children[0].componentInputs,{schemaId:T});assert.equal(nodes[0].children[1].loadComponent,loader);assert.equal(loads,0);});
+test('scope and ancestor permissions constrain navigation and direct routes',()=>{const nodes=projectMenu([{...group,permissions:['role.read']},schema,component],registry,loader);assert.deepEqual(visibleNavigation(nodes,principal(['user.read'])),[]);const allowed=visibleNavigation(nodes,principal(['role.read']));assert.equal(findSection(allowed,'users'),undefined);assert.equal(findSection(allowed,'custom-page').route,'custom-page');});
+test('invalid component, missing required permissions, arbitrary paths and mixed targets fail closed',()=>{for(const bad of [{...component,componentKey:'unknown'},{...component,componentKey:'../secret'},{...component,permissions:['user.read']},{...component,scope:'global'}]){assert.equal(validMenu([group,bad],registry,targets,permissions),false);assert.equal(projectMenu([group,bad],registry,loader).length,0);}assert.equal(validMenu([group,{...component,schemaId:T}],registry,targets,permissions),false);});
+test('reject missing schema references, cycles, duplicate routes, reserved routes and invalid parents',()=>{for(const items of [[group,{...schema,schemaId:S}],[{...group,parentId:G},schema],[group,schema,{...component,route:'users'}],[group,{...schema,route:'schema-designer'}],[group,{...schema,parentId:C},component]])assert.equal(validMenu(items,registry,targets,permissions),false);assert.equal(validMenu([],registry,targets,permissions),true);});
+test('registry rejects duplicate or unprotected definitions',()=>{assert.throws(()=>createComponentRegistry([registry.get('custom-page'),registry.get('custom-page')]));assert.throws(()=>createComponentRegistry([{...registry.get('custom-page'),permissions:[]}]));});

@@ -3,7 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { SchemaRendererComponent } from './schema-renderer.component';
-import { DirectoryFormComponent } from './directory-form.component';
+import { DictionaryFormComponent } from './dictionary-form.component';
 import { draftList, draftText, fieldDefinition, formForMode, validateSchema, type Draft, type Entity, type FormMode, type SchemaRecord } from './schema';
 import { previewFixture } from './preview-data';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
@@ -27,10 +27,13 @@ class PreviewState {
     };
     constructor(readonly record: SchemaRecord, records: readonly SchemaRecord[], ancestors: ReadonlySet<string> = new Set()) {
         this.fixture = previewFixture(record.definition); this.rows.set(structuredClone(this.fixture.rows));
-        const path = new Set([...ancestors, record.code]);
-        for (const relation of record.definition.relations) {
-            const linked = records.find(r => r.code === relation.key);
-            if (linked && !path.has(linked.code) && validateSchema(linked.schema, linked.definition)) this.children.set(relation.key, new PreviewState(linked, records, path));
+        const path = new Set([...ancestors, record.id]);
+        if (path.size >= 8) return;
+        for (const block of record.schema.profile.tabs.flatMap(tab => tab.blocks)) {
+            if (block.kind !== 'relation' || !block.relation) continue;
+            const source = record.definition.relations.find(r=>r.key===block.relation)?.source;
+            const linked = records.find(r => r.id === block.schemaId && r.schema.source === source);
+            if (linked && !path.has(linked.id) && validateSchema(linked.schema, linked.definition)) this.children.set(block.relation, new PreviewState(linked, records, path));
         }
     }
     get canCreate(): boolean { return this.record.schema.actions.includes('create'); }
@@ -77,18 +80,18 @@ class PreviewState {
         this.close(); this.message.set('Изменения применены только к демонстрационным данным.');
     }
 }
-@Component({    
-selector: 'app-schema-preview', standalone: true, imports: [NgTemplateOutlet, NzButtonModule, NzAlertModule, SchemaRendererComponent, DirectoryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush,
+@Component({
+    selector: 'app-schema-preview', standalone: true, imports: [NgTemplateOutlet, NzButtonModule, NzAlertModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush,
     template: `<ng-container *ngTemplateOutlet="tree;context:{$implicit:root()}"/>
     <ng-template #tree let-node>
         @if(node.message()){<nz-alert class="notice" nzType="success" nzShowIcon [nzMessage]="node.message()"/>}
         @if(node.editor()){
-            <div class="preview-form"><app-directory-form [fields]="node.fields()" [definition]="node.record.definition" [draft]="node.draft()" [options]="node.fixture.options" (changed)="node.draft.set($event)"/>
+            <div class="preview-form"><app-dictionary-form [fields]="node.fields()" [definition]="node.record.definition" [draft]="node.draft()" [options]="node.fixture.options" (changed)="node.draft.set($event)"/>
                 @if(node.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="node.error()"/>}
                 <div class="controls"><button nz-button (click)="node.close()">Отмена</button><button nz-button nzType="primary" (click)="node.save()">Сохранить пример</button></div>
             </div>
         }@else{
-            <app-schema-renderer [schema]="node.record.schema" [definition]="node.record.definition" [rows]="node.rows()" [entity]="node.selected()" [ready]="true" [canCreate]="node.canCreate" [actionsFor]="node.actionsFor" [relationAllowed]="node.relationAllowed" [relationTemplate]="relation" (open)="node.open($event)" (back)="node.back()" (create)="node.edit(null,'create')" (action)="node.action($event)" (refresh)="node.reset()"/>
+            <app-schema-renderer [schema]="node.record.schema" [definition]="node.record.definition" [rows]="node.rows()" [entity]="node.selected()" [profile]="node.selectedId() !== null" [ready]="true" [canCreate]="node.canCreate" [actionsFor]="node.actionsFor" [relationAllowed]="node.relationAllowed" [relationTemplate]="relation" (open)="node.open($event)" (back)="node.back()" (create)="node.edit(null,'create')" (action)="node.action($event)" (refresh)="node.reset()"/>
             <ng-template #relation let-key>@if(node.related(key);as linked){<ng-container *ngTemplateOutlet="tree;context:{$implicit:linked}"/>}</ng-template>
         }
     </ng-template>`, styles: [`:host{display:block;margin-top:16px;min-width:0}.preview-form{max-width:560px;display:grid;gap:16px;margin:auto}.controls{display:flex;justify-content:flex-end;gap:8px}.notice{margin-bottom:12px}`]

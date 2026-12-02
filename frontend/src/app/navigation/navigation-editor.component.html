@@ -1,0 +1,35 @@
+<section class="page">
+    <header class="heading"><div><h1>Конструктор меню</h1><p>Разделы рабочего пространства</p></div><div class="controls"><button nz-button [disabled]="!dirty()||saving()" (click)="discard()">Отменить изменения</button><button nz-button nzType="primary" [nzLoading]="saving()" [disabled]="!dirty()||!valid()" (click)="save()">Сохранить</button></div></header>
+    @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}
+    @if(success()){<nz-alert nzType="success" nzShowIcon [nzMessage]="success()"/>}
+    @if(config.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="config.error()"/><button nz-button (click)="config.retry()">Повторить загрузку меню</button>}
+    @if(schemas.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="schemas.error()"/><button nz-button (click)="schemas.retry()">Повторить загрузку схем</button>}
+    @if(catalog.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="catalog.error()"/><button nz-button (click)="catalog.retry()">Повторить загрузку полномочий</button>}
+    @if(config.busy()||schemas.busy()||catalog.busy()){<nz-spin nzSimple/>}
+    @if(dirty()&&!valid()&&config.ready()&&schemas.ready()&&catalog.ready()){<nz-alert nzType="warning" nzShowIcon nzMessage="Проверьте наименования, маршруты, ссылки на схемы, компоненты и полномочия."/>}
+    <div class="editor-layout" [attr.inert]="saving()?'':null">
+        <aside>
+            <div class="heading"><h2>Пункты меню</h2><button nz-button nzType="dashed" [disabled]="!config.ready()" (click)="add()">Добавить</button></div>
+            @for(row of rows();track row.item.id){<button class="menu-item" [class.active]="selectedId()===row.item.id" [style.padding-left.px]="12+16*row.depth" (click)="select(row.item.id)"><span>{{row.item.title}}</span><small>{{titleFor(row.item.type)}}</small></button>}
+            @empty{<p>Пункты пока не настроены.</p>}
+        </aside>
+        <main>
+            @if(selected();as item){
+                <div class="heading"><h2>{{item.title}}</h2><button nz-button nzDanger (click)="confirmDelete.set(true)">Удалить</button></div>
+                <div class="fields">
+                    <label class="field">Наименование<input nz-input [ngModel]="item.title" maxlength="200" (ngModelChange)="patch({title:$event})"/></label>
+                    <label class="field">Тип<nz-select [ngModel]="item.type" (ngModelChange)="changeType($event)"><nz-option nzValue="group" nzLabel="Группа"/><nz-option nzValue="schema" nzLabel="Справочник из схемы"/><nz-option nzValue="component" nzLabel="Angular-компонент"/></nz-select></label>
+                    <label class="field">Область<nz-select [ngModel]="item.scope" (ngModelChange)="changeScope($event)"><nz-option nzValue="global" nzLabel="Система"/><nz-option nzValue="enterprise" nzLabel="Организация"/></nz-select></label>
+                    <label class="field">Родительская группа<nz-select [ngModel]="item.parentId" (ngModelChange)="patch({parentId:$event})"><nz-option [nzValue]="null" nzLabel="Корневой раздел"/>@for(parent of availableParents(item);track parent.id){<nz-option [nzValue]="parent.id" [nzLabel]="parent.title"/>}</nz-select></label>
+                    <label class="field">Иконка<nz-select [ngModel]="item.icon" (ngModelChange)="patch({icon:$event})">@for(icon of icons;track icon){<nz-option [nzValue]="icon" [nzLabel]="icon"/>}</nz-select></label>
+                    <label class="field">Порядок<input nz-input type="number" min="0" max="100000" [ngModel]="item.order" (ngModelChange)="patch({order:$event})"/></label>
+                    @if(item.type!=='group'){<label class="field">Адрес раздела<input nz-input [ngModel]="item.route??''" (ngModelChange)="patch({route:$event})" placeholder="например, transports" maxlength="80"/><small>Латинские буквы, цифры и дефис.</small></label>}
+                    @if(item.type==='schema'){<label class="field">Схема<nz-select [ngModel]="item.schemaId" (ngModelChange)="chooseSchema($event)" nzShowSearch>@for(schema of availableSchemas(item.scope);track schema.id){<nz-option [nzValue]="schema.id" [nzLabel]="schema.name"/>}</nz-select></label>}
+                    @if(item.type==='component'){<label class="field">Компонент<nz-select [ngModel]="item.componentKey" (ngModelChange)="chooseComponent($event)" nzShowSearch>@for(component of availableComponents(item.scope);track component.key){<nz-option [nzValue]="component.key" [nzLabel]="component.name"/>}</nz-select></label>}
+                    <label class="field wide">Необходимые полномочия<nz-select nzMode="multiple" [ngModel]="item.permissions" (ngModelChange)="patch({permissions:$event})" nzShowSearch>@for(permission of availablePermissions(item.scope);track permission.id){<nz-option [nzValue]="permission.id" [nzLabel]="permissionLabel(permission)"/>}</nz-select><small>Пользователю нужны все выбранные полномочия. Для группы можно оставить список пустым.</small></label>
+                </div>
+            }@else{<p>Выберите пункт меню или добавьте новый.</p>}
+        </main>
+    </div>
+</section>
+@if(confirmDelete()){<nz-modal [nzVisible]="true" nzCentered nzTitle="Удаление пункта меню" nzOkText="Удалить" nzCancelText="Отмена" [nzOkDanger]="true" (nzOnCancel)="confirmDelete.set(false)" (nzOnOk)="remove()"><ng-container *nzModalContent>Пункт и вложенные пункты будут удалены из меню после сохранения. Схемы и прикладные данные не удаляются.</ng-container></nz-modal>}

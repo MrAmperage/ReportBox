@@ -9,7 +9,7 @@ import { NzTabsModule } from 'ng-zorro-antd/tabs';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { RecycleViewComponent, type RecycleRow, type RowAction, type RecycleAction } from '../../shared/recycle-view/recycle-view.component';
-import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, type DirectorySchema, type Definition, type Entity, type Tab } from './schema';
+import { fieldDefinition, filterEntities, formatField, normalizeDictionaryState, type DictionarySchema, type Definition, type Entity, type Tab } from './schema';
 @Component({
     selector: 'app-schema-renderer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [FormsModule, NgTemplateOutlet, NzButtonModule, NzInputModule, NzSelectModule, NzBadgeModule, NzTabsModule, NzAlertModule, NzSpinModule, RecycleViewComponent],
@@ -49,7 +49,7 @@ import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, 
 `, styles: [`:host{display:block;min-width:0}.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}h1{font-size:24px;line-height:32px;color:var(--reportbox-ink);font-weight:600;margin:0}.toolbar,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.toolbar input{flex:1;max-width:420px;min-width:160px}.toolbar nz-select{min-width:150px}.spacer{flex:1}.panel{padding:16px;border:1px solid #e6e9ed;border-radius:8px;background:#fff;margin-bottom:12px}h3{font-size:16px;font-weight:500;margin:0 0 16px}.details{display:grid;gap:20px}.muted{color:#626d7a;font-size:12px;margin-bottom:4px}.field-value{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:767px){.details{grid-template-columns:1fr!important}}`]
 })
 export class SchemaRendererComponent {
-    readonly schema = input.required<DirectorySchema>();
+    readonly schema = input.required<DictionarySchema>();
     readonly definition = input.required<Definition>();
     readonly rows = input<readonly Entity[]>([]);
     readonly entity = input<Entity | null>(null);
@@ -81,7 +81,7 @@ export class SchemaRendererComponent {
         effect(() => {
             const schema = this.schema();
             untracked(() => {
-                const next = normalizeDirectoryState(schema, this.query(), this.filterValues(), this.sort());
+                const next = normalizeDictionaryState(schema, this.query(), this.filterValues(), this.sort());
                 this.query.set(next.query);
                 this.filterValues.set(next.filters);
                 if (this.sort() !== next.sort) this.direction.set(1);

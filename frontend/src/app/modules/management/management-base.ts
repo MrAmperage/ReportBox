@@ -6,6 +6,7 @@ import { AuthenticationService } from '../../services/authentication/authenticat
 import { userErrorMessage } from '../../services/user-messages/user-error-message';
 import { DataStoreConnection, DataStoreRegistry, type DataStoreSource } from '../../services/data-store/data-store';
 import type { Identified } from '../../services/data-store/entity-state';
+import { jsonEngineSources, type JsonEngineSourceContext } from '../json-engine/json-engine-sources';
 
 /** Page-specific editing state; entity lists live in session DataStore. */
 export class ManagementBase {
@@ -21,6 +22,22 @@ export class ManagementBase {
     has(code: string): boolean { return this.principal()?.permissions.includes(code) ?? false; }
     list<T extends Identified>(source: () => DataStoreSource | null): DataStoreConnection<T> {
         return new DataStoreConnection<T>(this.registry, source);
+    }
+    protected sourceContext(organizationId?: string): JsonEngineSourceContext {
+        return { principal: this.principal(), organizationId };
+    }
+    protected engineSource(key: string, itemId?: string, organizationId?: string): DataStoreSource | null {
+        return jsonEngineSources.source(key, this.sourceContext(organizationId), itemId);
+    }
+    /** The trusted registry resolves all application directory REST operations. */
+    protected mutateSource(key: string, action: string, itemId: string | undefined, body: unknown, onSuccess: (result: unknown) => void, message: string, organizationId?: string): void {
+        if (this.saving()) return;
+        const request = jsonEngineSources.request(key, this.sourceContext(organizationId), action, itemId, body);
+        if (!request) {
+            this.formError.set('Действие сейчас недоступно. Обновите сведения и проверьте полномочия.');
+            return;
+        }
+        this.mutate(this.http.request(request.method, request.url, { body: request.body }), onSuccess, message);
     }
     mutate(request: Observable<unknown>, onSuccess: (result: unknown) => void, message: string): void {
         if (this.saving()) return;

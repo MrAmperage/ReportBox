@@ -10,44 +10,60 @@ import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from '../management/management-base';
+import { jsonEngineSources } from './json-engine-sources';
 import { SchemaPreviewComponent } from './schema-preview.component';
-import { displayable, validateSchema, type Block, type Column, type DirectorySchema, type DisplayField, type SchemaRecord, type Tab } from './schema';
-const url = '/api/json-engine/schemas';
+import { displayable, validateSchema, attachDefinition, type Block, type Column, type DictionarySchema, type DisplayField, type SchemaRecord, type StoredSchemaRecord, type Tab } from './schema';
+const url = '/api/schemas';
 const copy = <T>(v: T): T => structuredClone(v);
 @Component({ selector: 'app-schema-designer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, imports: [NgTemplateOutlet, FormsModule, NzButtonModule, NzInputModule, NzSelectModule, NzSwitchModule, NzTabsModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaPreviewComponent], templateUrl: './schema-designer.component.html', styleUrl: './schema-designer.component.css' })
 export class SchemaDesignerComponent extends ManagementBase {
-    readonly records = this.list<SchemaRecord>(() => this.has('jsonengine.manage') ? { url, events: ['jsonengine.schema.updated'], entityReads: true } : null);
+    readonly records = this.list<StoredSchemaRecord>(() => this.has('schema.manage') ? { url, events: ['schema.changed'], entityReads: true } : null);
+    readonly sources = computed(() => jsonEngineSources.list().flatMap(d => d.metadata ? [d.metadata] : []));
+    readonly schemaRecords = computed(() => this.records.rows().flatMap(r => {const view = attachDefinition(r,jsonEngineSources.metadata,true);return view ? [view] : [];}));
+    readonly newSource = signal('');
+    readonly nameDraft = signal('');
     readonly selected = signal<SchemaRecord | null>(null);
-    readonly draft = signal<DirectorySchema | null>(null);
+    readonly draft = signal<DictionarySchema | null>(null);
     readonly baseline = signal('');
+    readonly baselineRaw = signal('');
     readonly raw = signal('');
     readonly rawError = signal(false);
-    readonly dirty = computed(() => this.rawError() || JSON.stringify(this.draft()) !== this.baseline());
-    readonly valid = computed(() => { const r = this.selected(), d = this.draft(); return !!r && !!d && !this.rawError() && validateSchema(d, r.definition); });
-    readonly conflict = computed(() => { const s = this.selected(); return !!s && this.records.rows().some(r => r.id === s.id && r.revision > s.revision); });
+    readonly dirty = computed(() => !!this.selected() && (this.rawError() && this.raw() !== this.baselineRaw() || JSON.stringify([this.nameDraft(), this.draft()]) !== this.baseline()));
+    readonly valid = computed(() => { const r = this.selected(), d = this.draft(); return !!r && !!d && !!this.nameDraft().trim() && Array.from(this.nameDraft().trim()).length <= 200 && !this.nameDraft().includes('\0') && !this.rawError() && validateSchema(d, r.definition) && d.profile.tabs.every(t => t.blocks.every(b => b.kind !== 'relation' || this.relatedSchemas(b.relation).some(v => v.id === b.schemaId))); });
     readonly lookup = signal('');
-    readonly visible = computed(() => this.records.rows().filter(r => `${r.code} ${r.schema.title}`.toLocaleLowerCase('ru').includes(this.lookup().toLocaleLowerCase('ru'))));
+    readonly visible = computed(() => this.schemaRecords().filter(r => `${r.name} ${r.schema.title}`.toLocaleLowerCase('ru').includes(this.lookup().toLocaleLowerCase('ru'))));
     readonly profileTab = signal(0);
-    readonly activeTab = computed(() => this.draft()?.profile.tabs[this.profileTab()] ?? this.draft()?.profile.tabs[0]);
+    readonly activeTab = computed<Tab | undefined>(() => this.draft()?.profile.tabs[this.profileTab()] ?? this.draft()?.profile.tabs[0]);
     readonly canDisplay = displayable;
     readonly preview = signal<SchemaRecord | null>(null);
     readonly previewRecords = signal<SchemaRecord[]>([]);
-    readonly confirmReset = signal(false);
+    readonly confirmDelete = signal(false);
     readonly confirmDiscard = signal(false);
     constructor() {
         super(); effect(() => {
-            const rows = this.records.rows(); untracked(() => {
-                const current = this.selected(); if (!current && rows.length)
-                    this.load(rows[0]);
-                else if (current && !this.dirty()) {
+            const rows = this.schemaRecords(); untracked(() => {
+                const current = this.selected();
+                if (current?.id && !this.dirty() && !this.saving()) {
                     const latest = rows.find(r => r.id === current.id);
-                    if (latest && latest.revision > current.revision)
-                        this.load(latest);
+                    if (latest && latest.updatedAt > current.updatedAt) this.load(latest);
                 }
             });
         });
     }
-    load(record: SchemaRecord): void { this.selected.set(record); const d = copy(record.schema); this.draft.set(d); this.baseline.set(JSON.stringify(d)); this.raw.set(JSON.stringify(d, null, 4)); this.rawError.set(false); this.profileTab.set(0); this.formError.set(''); }
+    load(record: SchemaRecord): void { this.selected.set(record); this.nameDraft.set(record.name); const d = copy(record.schema); this.draft.set(d); this.baseline.set(JSON.stringify([record.name, d])); this.raw.set(JSON.stringify(record.invalidDocument ?? d, null, 4)); this.baselineRaw.set(this.raw()); this.rawError.set(record.invalidDocument !== undefined); this.profileTab.set(0); this.formError.set(''); }
+    beginCreate(): void {
+        if (this.saving() || this.dirty()) { this.formError.set('Сохраните изменения или отмените их перед созданием новой схемы.'); return; }
+        const definition = this.sources().find(d => d.code === this.newSource());
+        if (!definition) return;
+        const schema: DictionarySchema = {type:'dictionary', source:definition.code, title:'', columns:[], search:[], filters:[], profile:{titleField:'',tabs:[]}, form:[], actions:[]};
+        this.load({id:'', name:'', schema, definition, createdAt:'', updatedAt:''});
+        this.baseline.set(''); this.success.set('');
+    }
+    relatedSchemas(key: string | undefined): readonly SchemaRecord[] {
+        const source = this.selected()?.definition.relations.find(r=>r.key===key)?.source;
+        return this.schemaRecords().filter(r => r.invalidDocument === undefined && r.schema.source === source && r.id !== this.selected()?.id);
+    }
+    changeRelation(block: Block, key: string): void { block.relation = key; delete block.schemaId; this.touch(); }
     select(record: SchemaRecord): void {
         if (this.saving() || this.selected()?.id === record.id)
             return; if (this.dirty()) {
@@ -57,8 +73,9 @@ export class SchemaDesignerComponent extends ManagementBase {
     }
     reload(): void {
         if (this.saving()) return;
-        const current = this.records.rows().find(r => r.id === this.selected()?.id); if (current)
-            this.load(current); this.records.reset(); this.confirmDiscard.set(false);
+        const current = this.schemaRecords().find(r => r.id === this.selected()?.id); if (current) this.load(current);
+        else { this.selected.set(null); this.draft.set(null); this.nameDraft.set(''); this.raw.set(''); this.rawError.set(false); this.baseline.set(''); this.formError.set(''); }
+        this.records.reset(); this.confirmDiscard.set(false);
     }
     touch(): void {
         const d = this.draft(); if (!d)
@@ -67,7 +84,7 @@ export class SchemaDesignerComponent extends ManagementBase {
     parse(value: string): void {
         if (this.saving()) return;
         this.raw.set(value); try {
-            const next = JSON.parse(value) as DirectorySchema;
+            const next = JSON.parse(value) as DictionarySchema;
             const r = this.selected();
             if (!r || !validateSchema(next, r.definition))
                 throw new Error();
@@ -126,11 +143,12 @@ export class SchemaDesignerComponent extends ManagementBase {
         const d = this.selected()?.definition; if (!d)
             return; if (kind === 'relation' && !d.relations.length) return; block.kind = kind; if (kind === 'relation') {
                 block.relation = d.relations[0]?.key;
+                delete block.schemaId;
                 block.fields = [];
                 block.label = d.relations[0]?.label ?? 'Связанный справочник';
             }
         else {
-            delete block.relation;
+            delete block.relation; delete block.schemaId;
             const f = d.fields.find(displayable);
             if (!f) return;
             block.fields = [{ field: f.key, label: f.label }];
@@ -140,31 +158,28 @@ export class SchemaDesignerComponent extends ManagementBase {
     }
     setValues(values: string[], next: string[]): void { values.splice(0, values.length, ...next); this.touch(); }
     save(): void {
-        const r = this.selected(), d = this.draft(); if (!r || !d || !this.valid() || this.conflict() || this.saving())
-            return; {
-            const submitted = copy(d);
-            const raw = this.raw();
-            this.mutate(this.http.put<SchemaRecord>(`${url}/${r.id}`, { revision: r.revision, schema: submitted }), v => {
-                const record = v as SchemaRecord;
-                const latest = this.draft();
-                if (JSON.stringify(latest) === JSON.stringify(submitted) && this.raw() === raw) {
-                    this.load(record);
-                } else {
-                    this.selected.set(record);
-                    this.baseline.set(JSON.stringify(record.schema));
-                }
-                this.records.refreshEntity(record.id);
-            }, 'Схема сохранена.');
-        }
+        const r = this.selected(), d = this.draft(); if (!r || !d || !this.valid() || this.saving()) return;
+        const name = this.nameDraft().trim(), schema = copy(d), raw = this.raw();
+        const request = r.id ? this.http.put<StoredSchemaRecord>(`${url}/${r.id}`, {name,schema}) : this.http.post<StoredSchemaRecord>(url, {name,schema});
+        this.mutate(request, v => {
+            const record = attachDefinition(v as StoredSchemaRecord,jsonEngineSources.metadata);
+            if (!record) {this.records.reset();return;}
+            if (JSON.stringify(this.draft()) === JSON.stringify(schema) && this.nameDraft().trim() === name && this.raw() === raw) this.load(record);
+            else {this.selected.set(record);this.baseline.set(JSON.stringify([record.name,record.schema]));this.baselineRaw.set(JSON.stringify(record.schema,null,4));}
+            this.records.refreshEntity(record.id);
+        }, 'Схема сохранена.');
     }
-    reset(): void {
-        const r = this.selected(); if (!r || this.saving() || this.conflict())
-            return; this.confirmReset.set(false); this.mutate(this.http.post<SchemaRecord>(`${url}/${r.id}/reset`, { revision: r.revision }), v => { const record = v as SchemaRecord; this.load(record); this.records.refreshEntity(record.id); }, 'Исходная схема восстановлена.');
+    removeSchema(): void {
+        const r = this.selected(); if (!r?.id || this.saving()) return;
+        this.confirmDelete.set(false);
+        this.mutate(this.http.delete(`${url}/${r.id}`), () => {
+            this.selected.set(null); this.draft.set(null); this.nameDraft.set(''); this.raw.set(''); this.rawError.set(false); this.baseline.set(''); this.records.refreshEntity(r.id);
+        }, 'Схема удалена.');
     }
     showPreview(): void {
         const record = this.selected(), schema = this.draft(); if (!record || !schema || !this.valid()) return;
-        const current = copy({ ...record, schema });
-        this.previewRecords.set(copy(this.records.rows().map(r => r.code === current.code ? current : r)));
+        const current = copy({ ...record, id: record.id || crypto.randomUUID(), name: this.nameDraft(), schema });
+        this.previewRecords.set(copy(this.schemaRecords().filter(r=>r.invalidDocument===undefined || r.id===current.id).map(r => r.id === current.id ? current : r)));
         this.preview.set(current);
     }
 }
