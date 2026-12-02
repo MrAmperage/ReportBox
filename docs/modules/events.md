@@ -20,10 +20,15 @@ err := bus.Publish("transport.position.updated", events.Scope{
 
 ## Публичные события
 
-SSE принимает только явно описанные в `policy.go` типы. Непредусмотренные типы запрещены. JSON проецируется в новый DTO `{ "id": "UUID" }` (для `enterprise.admin.changed` дополнительно `enterpriseId` из доверенной области шины), не передаётся исходная модель. Политика проверяет получателя UserID (если задан), область и разрешение. Глобальные события доставляются только System с нужным глобальным правом, tenant-события — только своему предприятию с нужным правом. Наличие System не означает доступ к user/role/transport/telemetry событий предприятия.
+SSE принимает только явно описанные в `policy.go` типы. Непредусмотренные типы запрещены. JSON проецируется в новый DTO `{ "id": "UUID" }` (для `enterprise.admin.changed` дополнительно `enterpriseId` из доверенной области шины), не передаётся исходная модель. Политика проверяет получателя UserID (если задан), область и разрешение. Глобальные события доставляются только System с нужным глобальным правом, tenant-события — только своему предприятию с нужным правом. Исключение для общей конфигурации UI: отдельные события схем tenant-справочников не имеют области организации, доставляются только tenant-пользователям с правом чтения конкретного источника и содержат исключительно UUID схемы. Наличие System не означает доступ к user/role/transport/telemetry событий предприятия.
 
 | Тип | Scope | Permission | ID |
 |---|---|---|---|
+| jsonengine.schema.updated | global | jsonengine.manage | schema UUID |
+| jsonengine.schema.organizations.updated | global | enterprise.read | schema UUID |
+| jsonengine.schema.administrators.updated | global | enterprise.admin.manage | schema UUID |
+| jsonengine.schema.users.updated | shared tenant schema | user.read | schema UUID |
+| jsonengine.schema.roles.updated | shared tenant schema | role.read | schema UUID |
 | enterprise.admin.changed | scoped global | enterprise.admin.manage | user + enterpriseId |
 | enterprise.created | global | enterprise.read | enterprise |
 | enterprise.updated | global | enterprise.read | enterprise |
@@ -36,7 +41,7 @@ SSE принимает только явно описанные в `policy.go` �
 | role.deleted | tenant | role.read | role |
 | auth.permissions.changed | tenant | role.read | role |
 
-Последнее событие является уведомлением для редактора ролей. Пользователи изменённой роли переподключаются и загружают `/api/auth/me` заново; доставка уведомления им до отключения не гарантируется. System с `enterprise.admin.manage` получает отдельное `enterprise.admin.changed` с UUID пользователя и организации исключительно после успешного создания, редактирования или изменения активности Administrator через System; целевая встроенная роль подтверждена серверной проверкой внутри транзакции. Tenant-события пользователей/ролей System не получает. Tenant не получает специальное событие System. Для него scope EnterpriseID обязателен и берётся из envelope, не из payload. Адресное REST-обновление списков — в [DataStore](data-store.md#согласованность). События Enterprise публикуются оркестратором Authentication, чтобы создание встроенной роли и публикация были согласованы с общей транзакцией. Не публиковать события повторно внутри Enterprise.
+Событие `auth.permissions.changed` является уведомлением для редактора ролей. Пользователи изменённой роли переподключаются и загружают `/api/auth/me` заново; доставка уведомления им до отключения не гарантируется. System с `enterprise.admin.manage` получает отдельное `enterprise.admin.changed` с UUID пользователя и организации исключительно после успешного создания, редактирования или изменения активности Administrator через System; целевая встроенная роль подтверждена серверной проверкой внутри транзакции. Tenant-события пользователей/ролей System не получает. Tenant не получает специальное событие System. Для него scope EnterpriseID обязателен и берётся из envelope, не из payload. Адресное REST-обновление списков — в [DataStore](data-store.md#согласованность). Правила обновления и чтения схем — в [JsonEngine](json-engine.md#контракт); добавление нового источника требует явной политики читателей и регистрации имени SSE на frontend. События Enterprise публикуются оркестратором Authentication, чтобы создание встроенной роли и публикация были согласованы с общей транзакцией. Не публиковать события повторно внутри Enterprise.
 
 ## SSE endpoint
 

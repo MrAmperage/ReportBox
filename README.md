@@ -30,6 +30,7 @@ UI: http://localhost:8080/ · API: `/api/status` · Health: `/health/live`, `/he
 | [Workspace](docs/modules/workspace.md) | Защищённая оболочка и навигация |
 | [DataStore](docs/modules/data-store.md) | Ленивые источники данных и RecycleView |
 | [EnterpriseFrontend](docs/modules/enterprise-frontend.md) | Управление организациями, пользователями и ролями |
+| [JsonEngine](docs/modules/json-engine.md) | Движок справочников и профилей |
 | [Events](docs/modules/events.md) | Event Bus и SSE |
 | [Дизайн](docs/design/README.md) | Правила интерфейсов, тексты и макеты |
 | [Будущие модули](docs/planned-modules.md) | План и открытые вопросы |

@@ -1,6 +1,6 @@
 export interface Organization { id: string; name: string; description: string; timezone: string; isActive: boolean; createdAt: string; updatedAt: string }
-export interface Account { id: string; enterpriseId: string; roleId: string; login: string; firstName: string; lastName: string; middleName: string; isActive: boolean }
-export interface Role { id: string; name: string; description: string; kind: 'administrator' | 'custom' | 'system'; isSystem: boolean; permissions: string[] }
+export interface Account { id: string; enterpriseId: string; roleId: string; login: string; firstName: string; lastName: string; middleName: string; isActive: boolean; createdAt: string; updatedAt: string }
+export interface Role { id: string; name: string; description: string; kind: 'administrator' | 'custom' | 'system'; isSystem: boolean; permissions: string[]; createdAt: string; updatedAt: string }
 export interface Permission { id: string; code: string; name: string }
 export const organizationURL = '/api/enterprises';
 export const tenantURL = (id: string) => `${organizationURL}/${encodeURIComponent(id)}`;
@@ -12,9 +12,9 @@ export function matches(query: string, ...fields: string[]): boolean {
 export function loginValid(login: string): boolean { return /^[A-Za-z0-9._@-]{3,100}$/.test(login.trim()); }
 export function passwordValid(password: string): boolean { return Array.from(password).length >= 4 && new TextEncoder().encode(password).length <= 1024 && !password.includes('\0'); }
 
-export const organizationEvents = ['enterprise.created','enterprise.updated','enterprise.activity.changed'] as const;
-export const accountEvents = ['user.created','user.updated','user.activity.changed'] as const;
-export const roleEvents = ['role.created','role.updated','role.deleted','auth.permissions.changed'] as const;
+export const organizationEvents = ['enterprise.created', 'enterprise.updated', 'enterprise.activity.changed'] as const;
+export const accountEvents = ['user.created', 'user.updated', 'user.activity.changed'] as const;
+export const roleEvents = ['role.created', 'role.updated', 'role.deleted', 'auth.permissions.changed'] as const;
 
 const permissionNames: Readonly<Record<string, string>> = {
     'user.read': 'Просмотр пользователей', 'user.create': 'Создание пользователей',

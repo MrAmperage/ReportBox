@@ -13,6 +13,7 @@ type policy struct {
 }
 
 var policies = map[string]policy{
+	"jsonengine.schema.updated":   {"jsonengine.manage", true},
 	"enterprise.admin.changed":    {"enterprise.admin.manage", true},
 	"enterprise.created":          {"enterprise.read", true},
 	"enterprise.updated":          {"enterprise.read", true},
@@ -24,6 +25,15 @@ var policies = map[string]policy{
 	"role.updated":                {"role.read", false},
 	"role.deleted":                {"role.read", false},
 	"auth.permissions.changed":    {"role.read", false},
+}
+
+// These are shared UI definitions, not tenant entity events. The empty scope
+// is intentional: every reader of that source sees the same schema UUID.
+var schemaReaderPolicies = map[string]policy{
+	"jsonengine.schema.organizations.updated":  {"enterprise.read", true},
+	"jsonengine.schema.administrators.updated": {"enterprise.admin.manage", true},
+	"jsonengine.schema.users.updated":          {"user.read", false},
+	"jsonengine.schema.roles.updated":          {"role.read", false},
 }
 
 // Capture only the identity and permission set needed by the broker.
@@ -47,6 +57,15 @@ func audienceFor(p authentication.Principal) audience {
 	return a
 }
 func (a audience) allows(e events.Event) bool {
+	if rule, ok := schemaReaderPolicies[e.Type]; ok {
+		if e.Scope.EnterpriseID != "" || e.Scope.UserID != "" || !a.grants[rule.permission] {
+			return false
+		}
+		if rule.global {
+			return a.system && a.enterpriseID == ""
+		}
+		return !a.system && a.enterpriseID != ""
+	}
 	rule, ok := policies[e.Type]
 	if !ok || !a.grants[rule.permission] {
 		return false
@@ -72,7 +91,9 @@ type publicChange struct {
 
 func project(e events.Event) ([]byte, bool) {
 	if _, ok := policies[e.Type]; !ok {
-		return nil, false
+		if _, reader := schemaReaderPolicies[e.Type]; !reader || e.Scope.EnterpriseID != "" || e.Scope.UserID != "" {
+			return nil, false
+		}
 	}
 	var d publicChange
 	if json.Unmarshal([]byte(e.Data), &d) != nil || d.ID == uuid.Nil {

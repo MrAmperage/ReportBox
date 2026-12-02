@@ -1,41 +1,20 @@
-<section class="page">
-    @if (system()) { <button class="back" nz-button nzType="link" (click)="back.emit()"><nz-icon nzType="arrow-left" /> Организации</button> }
-    <header class="heading"><div><h1>{{system()?'Администраторы':'Пользователи'}}</h1><p>{{system()?organization()?.name:'Управление учётными записями организации'}}</p></div>
-        @if (canCreate()) { <button nz-button nzType="primary" (click)="open('create')"><nz-icon nzType="plus" /> {{system()?'Создать администратора':'Создать пользователя'}}</button> }
-    </header>
-    @if (system() && organizationConfirmed() && organization()?.isActive===false) { <nz-alert class="notice" nzType="info" nzShowIcon nzMessage="Организация неактивна. Создание новых администраторов недоступно." /> }
-    @if (!system() && has('role.read') && roles.error()) { <nz-alert class="notice" nzType="warning" nzShowIcon nzMessage="Не удалось загрузить роли. Управление учётными записями ограничено до обновления данных." /> }
-    @if (!system() && has('user.create') && !has('role.read')) { <nz-alert class="notice" nzType="info" nzShowIcon nzMessage="Для выбора роли требуется доступ к списку ролей. Обратитесь к администратору." /> }
-    <div class="toolbar"><input nz-input placeholder="Поиск по логину или ФИО" aria-label="Поиск пользователей" [ngModel]="query()" (ngModelChange)="search($event)" />
-        <nz-select [ngModel]="filter()" (ngModelChange)="status($event)" aria-label="Статус учётной записи"><nz-option nzValue="all" nzLabel="Все статусы"/><nz-option nzValue="active" nzLabel="Активные"/><nz-option nzValue="inactive" nzLabel="Неактивные"/></nz-select>
-        <span class="spacer"></span><button nz-button (click)="refresh()">Обновить</button>
-    </div>
-    @if (success()) { <nz-alert class="notice" nzType="success" nzShowIcon nzCloseable [nzMessage]="success()" (nzOnClose)="success.set('')" /> }
-    <app-recycle-view [label]="system()?'Администраторы':'Пользователи'" [headers]="['Логин','ФИО','Роль','Статус']" columns="minmax(120px,1fr) minmax(160px,1.5fr) minmax(128px,1fr) minmax(90px,.7fr) 76px" [rows]="rows()" [busy]="data.busy()" [ready]="data.ready()" [error]="data.error()"
-        [empty]="query() || filter()!=='all' ? 'Нет совпадений' : 'Учётных записей пока нет'" (retry)="data.retry()" (chosen)="action($event)" />
+<section [class.page]="!embedded()">
+ @if(schemas.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="schemas.error()"/><button nz-button (click)="schemas.retry()">Повторить</button>}
+ @else if(usable();as r){
+  @if(system()&&organizationConfirmed()&&organization()?.isActive===false){<nz-alert class="notice" nzType="info" nzShowIcon nzMessage="Организация неактивна. Создание новых администраторов недоступно."/>}
+  @if(!system()&&has('role.read')&&roles.error()){<nz-alert class="notice" nzType="warning" nzShowIcon nzMessage="Не удалось загрузить роли. Управление учётными записями ограничено до обновления данных."/>}
+  @if(!system()&&has('user.create')&&!has('role.read')){<nz-alert class="notice" nzType="info" nzShowIcon nzMessage="Для выбора роли требуется доступ к списку ролей. Обратитесь к администратору."/>}
+  @if(success()){<nz-alert class="notice" nzType="success" nzShowIcon nzCloseable [nzMessage]="success()" (nzOnClose)="success.set('')"/>}
+  <app-schema-renderer [schema]="r.schema" [definition]="r.definition" [rows]="entities()" [entity]="entity()" [profile]="selected() !== null" [ready]="selected()?detail.ready():data.ready()" [busy]="selected()?detail.busy():data.busy()" [error]="selected()?detail.error():data.error()" [canCreate]="canCreate()" [actionsFor]="actionsFor" (open)="openProfile($event)" (back)="selected.set(null)" (create)="open('create')" (action)="action($event)" (refresh)="refresh()"/>
+  @if(editor();as e){<nz-modal [nzVisible]="true" nzCentered [nzWidth]="560" [nzTitle]="e.kind==='password'?'Сброс пароля':e.kind==='activity'?(e.target?.isActive?'Деактивация учётной записи':'Активация учётной записи'):e.kind==='create'?(system()?'Создание администратора':'Создание пользователя'):'Редактирование учётной записи'" [nzOkText]="e.kind==='create'?'Создать':e.kind==='activity'?(e.target?.isActive?'Деактивировать':'Активировать'):'Сохранить'" nzCancelText="Отмена" [nzOkLoading]="saving()" [nzOkDanger]="e.kind==='activity'&&!!e.target?.isActive" [nzMaskClosable]="false" [nzKeyboard]="!saving()" [nzClosable]="!saving()" [nzCancelDisabled]="saving()" (nzOnCancel)="close()" (nzOnOk)="submit()">
+   <ng-container *nzModalContent><div class="modal-form">
+    @if(e.kind==='activity'){<p>{{e.target?.isActive?'Пользователь потеряет доступ к системе, его сеансы будут завершены.':'Пользователь сможет войти, если организация активна.'}}</p><strong>{{e.target?.login}}</strong>}
+    @else{<app-directory-form [fields]="formFields()" [definition]="r.definition" [draft]="draft()" [options]="roleOptions()" [optionsBusy]="roles.busy()" [disabled]="saving()" (changed)="draft.set($event)"/>
+      @if(e.kind==='password'){<p>Учётная запись: <strong>{{e.target?.login}}</strong>. Действующие сеансы будут завершены.</p>}
+      @if(e.kind==='edit'){<span class="hint">После сохранения действующие сеансы этой учётной записи будут завершены.</span>}
+    }
+    @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}
+   </div></ng-container>
+  </nz-modal>}
+ }@else if(schemas.ready()){<nz-alert nzType="error" nzShowIcon nzMessage="Не удалось открыть схему справочника. Обратитесь к системному администратору."/>}@else{<nz-spin nzSimple/>}
 </section>
-@if (editor(); as e) {
-    <nz-modal [nzVisible]="true" [nzCentered]="true" [nzWidth]="560" [nzTitle]="e.kind==='password'?'Сброс пароля':e.kind==='activity'?(e.target?.isActive?'Деактивация учётной записи':'Активация учётной записи'):e.kind==='create'?(system()?'Создание администратора':'Создание пользователя'):'Редактирование учётной записи'"
-        [nzOkText]="e.kind==='create'?'Создать':e.kind==='activity'?(e.target?.isActive?'Деактивировать':'Активировать'):'Сохранить'" nzCancelText="Отмена" [nzOkLoading]="saving()" [nzOkDanger]="e.kind==='activity' && !!e.target?.isActive" [nzMaskClosable]="false" [nzKeyboard]="!saving()" [nzClosable]="!saving()" [nzCancelDisabled]="saving()" (nzOnCancel)="close()" (nzOnOk)="submit()">
-        <ng-container *nzModalContent>
-            <div class="modal-form">
-                @if (e.kind==='activity') { <p>{{e.target?.isActive?'Пользователь потеряет доступ к системе, его сеансы будут завершены.':'Пользователь сможет войти, если организация активна.'}}</p><strong>{{e.target?.login}}</strong> }
-                @if (e.kind==='create'||e.kind==='edit') {
-                    <div class="field"><label for="account-login">Логин <span class="required">*</span></label><input id="account-login" nz-input [(ngModel)]="draft.login" [disabled]="saving()" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false"/><span class="hint">Регистр букв имеет значение</span></div>
-                    <div class="field"><label for="account-last">Фамилия</label><input id="account-last" nz-input [(ngModel)]="draft.lastName" [disabled]="saving()" maxlength="100" /></div>
-                    <div class="field"><label for="account-first">Имя</label><input id="account-first" nz-input [(ngModel)]="draft.firstName" [disabled]="saving()" maxlength="100" /></div>
-                    <div class="field"><label for="account-middle">Отчество</label><input id="account-middle" nz-input [(ngModel)]="draft.middleName" [disabled]="saving()" maxlength="100" /></div>
-                    @if (!system()) { <div class="field"><label for="account-role">Роль <span class="required">*</span></label><nz-select nzId="account-role" nzShowSearch [(ngModel)]="draft.roleId" [nzDisabled]="saving()" nzPlaceHolder="Выберите роль" [nzOptions]="roleOptions()" /></div> }
-                    @else {<div class="field"><span class="hint">Роль: Администратор</span></div>}
-                    @if(e.kind==='edit'){<span class="hint">После сохранения действующие сеансы этой учётной записи будут завершены.</span>}
-                }
-                @if (e.kind==='password') {<p>Учётная запись: <strong>{{e.target?.login}}</strong>. Действующие сеансы будут завершены.</p>}
-                @if (e.kind==='password'||e.kind==='create') {
-                    <div class="field"><label for="account-password">Новый пароль <span class="required">*</span></label><input id="account-password" nz-input type="password" [(ngModel)]="draft.password" [disabled]="saving()" autocomplete="new-password"/><span class="hint">Не менее 4 символов. Рекомендуется длинный уникальный пароль.</span></div>
-                    <div class="field"><label for="account-confirmation">Повторите пароль <span class="required">*</span></label><input id="account-confirmation" nz-input type="password" [(ngModel)]="draft.confirmation" [disabled]="saving()" autocomplete="new-password"/></div>
-                }
-                @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}
-            </div>
-        </ng-container>
-    </nz-modal>
-}
