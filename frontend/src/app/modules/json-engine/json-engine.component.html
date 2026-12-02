@@ -8,7 +8,7 @@
   @if(dialog();as d){<nz-modal [nzVisible]="true" nzCentered [nzWidth]="560" [nzTitle]="d.title" [nzOkText]="d.ok" nzCancelText="Отмена" [nzOkLoading]="saving()" [nzOkDanger]="d.danger??false" [nzMaskClosable]="false" [nzKeyboard]="!saving()" [nzClosable]="!saving()" [nzCancelDisabled]="saving()" (nzOnCancel)="close()" (nzOnOk)="submit()"><ng-container *nzModalContent>
    <div class="modal-form">
     @if(d.text){<p>{{d.text}}</p>}
-    @if(d.mode){<app-directory-form [fields]="formFields()" [definition]="r.definition" [draft]="draft()" [options]="options()" [optionsBusy]="optionsBusy()" [disabled]="saving()" (changed)="draft.set($event)"/>}
+    @if(d.mode){<app-dictionary-form [fields]="formFields()" [definition]="r.definition" [draft]="draft()" [options]="options()" [optionsBusy]="optionsBusy()" [disabled]="saving()" (changed)="draft.set($event)"/>}
     @if(d.hint){<p class="hint">{{d.hint}}</p>}
     @for(problem of lookupErrors();track problem.key){<nz-alert nzType="error" nzShowIcon [nzMessage]="problem.error"/><button nz-button (click)="retryLookup(problem.key)">Повторить</button>}
     @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}

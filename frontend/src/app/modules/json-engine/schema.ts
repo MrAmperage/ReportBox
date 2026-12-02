@@ -14,9 +14,11 @@ export interface FieldDefinition {
 export interface Option {
     key: string;
     label: string;
+    source?: string;
 }
 export interface Definition {
     code: string;
+    name: string;
     createLabel?: string;
     fields: FieldDefinition[];
     actions: Option[];
@@ -36,13 +38,16 @@ export interface Block {
     columns: number;
     fields: DisplayField[];
     relation?: string;
+    schemaId?: string;
 }
 export interface Tab {
     id: string;
     label: string;
     blocks: Block[];
 }
-export interface DirectorySchema {
+export interface DictionarySchema {
+    type: 'dictionary';
+    source: string;
     title: string;
     columns: Column[];
     search: string[];
@@ -56,9 +61,10 @@ export interface DirectorySchema {
 }
 export interface SchemaRecord {
     id: string;
-    code: string;
-    revision: number;
-    schema: DirectorySchema;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    schema: DictionarySchema;
     definition: Definition;
 }
 export type Entity = {
@@ -72,7 +78,7 @@ export type FormOptions = Readonly<Record<string, SelectOption[]>>;
 export const draftText = (d: Draft, key: string): string => typeof d[key] === 'string' ? d[key] as string : '';
 export const draftList = (d: Draft, key: string): string[] => Array.isArray(d[key]) ? d[key] as string[] : [];
 export const displayable = (f: FieldDefinition | undefined): boolean => !!f && !['password', 'reference', 'multiselect'].includes(f.type);
-export function formForMode(schema: DirectorySchema, d: Definition, mode: FormMode, hidden: readonly string[] = []): DisplayField[] {
+export function formForMode(schema: DictionarySchema, d: Definition, mode: FormMode, hidden: readonly string[] = []): DisplayField[] {
     return schema.form.filter(f => {
         const meta = fieldDefinition(d, f.field);
         if (!meta?.editable || hidden.includes(f.field)) return false;
@@ -93,7 +99,7 @@ export function formatField(value: unknown, field: FieldDefinition | undefined):
     }
     return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '—';
 }
-export function filterEntities(rows: readonly Entity[], schema: DirectorySchema, query: string, filters: Readonly<Record<string, string>>, sort: string, direction: number): Entity[] {
+export function filterEntities(rows: readonly Entity[], schema: DictionarySchema, query: string, filters: Readonly<Record<string, string>>, sort: string, direction: number): Entity[] {
     const term = query.trim().toLocaleLowerCase('ru');
     const result = rows.filter(row => (!term || !schema.search.length || schema.search.some(key => String(row[key] ?? '').toLocaleLowerCase('ru').includes(term))) && schema.filters.every(key => !filters[key] || filters[key] === 'all' || row[key] === (filters[key] === 'active')));
     if (schema.columns.some(c => c.field === sort && c.sortable))
@@ -101,7 +107,7 @@ export function filterEntities(rows: readonly Entity[], schema: DirectorySchema,
     return result;
 }
 /** Retain only controls that are still present in the active schema. */
-export function normalizeDirectoryState(schema: DirectorySchema, query: string, filters: Readonly<Record<string, string>>, sort: string) {
+export function normalizeDictionaryState(schema: DictionarySchema, query: string, filters: Readonly<Record<string, string>>, sort: string) {
     return {
         query: schema.search.length ? query : '',
         filters: Object.fromEntries(Object.entries(filters).filter(([key, value]) => schema.filters.includes(key) && ['all', 'active', 'inactive'].includes(value))),
@@ -114,14 +120,14 @@ function onlyKeys(value: unknown, allowed: readonly string[]): boolean {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));
 }
 // Check the editable subset before preview. The server independently validates all documents.
-export function validateSchema(s: DirectorySchema, d: Definition): boolean {
+export function validateSchema(s: DictionarySchema, d: Definition): boolean {
     try {
-        if (!onlyKeys(s, ['title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
-            !onlyKeys(s.profile, ['titleField', 'tabs']) ||
+        if (!onlyKeys(s, ['type', 'source', 'title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
+            s.type !== 'dictionary' || s.source !== d.code || !onlyKeys(s.profile, ['titleField', 'tabs']) ||
             !Array.isArray(s.columns) || !s.columns.every(c => onlyKeys(c, ['field', 'label', 'width', 'sortable'])) ||
             !Array.isArray(s.form) || !s.form.every(f => onlyKeys(f, ['field', 'label'])) ||
             !Array.isArray(s.profile.tabs) || !s.profile.tabs.every(t => onlyKeys(t, ['id', 'label', 'blocks']) && Array.isArray(t.blocks) && t.blocks.every(b =>
-                onlyKeys(b, ['label', 'kind', 'columns', 'fields', 'relation']) && Array.isArray(b.fields) && b.fields.every(f => onlyKeys(f, ['field', 'label'])) &&
+                onlyKeys(b, ['label', 'kind', 'columns', 'fields', 'relation', 'schemaId']) && Array.isArray(b.fields) && b.fields.every(f => onlyKeys(f, ['field', 'label'])) &&
                 (b.relation === undefined || typeof b.relation === 'string') && (b.columns === undefined ? b.kind === 'relation' : Number.isInteger(b.columns))))) return false;
         const label = (v: unknown) => typeof v === 'string' && v.trim().length > 0 && Array.from(v).length <= 200 && !v.includes('\0');
         const field = (k: string) => fieldDefinition(d, k);
@@ -130,7 +136,7 @@ export function validateSchema(s: DirectorySchema, d: Definition): boolean {
         const relations = s.profile.tabs.flatMap(t => t.blocks.filter(b => b.kind === 'relation').map(b => b.relation));
         return new Set(relations).size === relations.length && label(s.title) && fields(s.columns, k => displayable(field(k))) && s.columns.length > 0 && s.columns.every(c => Number.isInteger(c.width) && c.width >= 80 && c.width <= 800 && typeof c.sortable === 'boolean') &&
             keys(s.search, k => ['string', 'textarea', 'timezone'].includes(field(k)?.type ?? '')) && keys(s.filters, k => ['status', 'flag'].includes(field(k)?.type ?? '')) && keys(s.actions, k => d.actions.some(a => a.key === k)) &&
-            field(s.profile.titleField)?.type === 'string' && s.profile.tabs.length > 0 && s.profile.tabs.length <= 16 && keys(s.profile.tabs.map(t => t.id), label) && s.profile.tabs.every(t => label(t.label) && t.blocks.length > 0 && t.blocks.length <= 16 && t.blocks.every(b => label(b.label) && (b.kind === 'fields' ? !b.relation && Number.isInteger(b.columns) && b.columns >= 1 && b.columns <= 4 && b.fields.length > 0 && fields(b.fields, k => displayable(field(k))) : b.kind === 'relation' && b.fields.length === 0 && d.relations.some(r => r.key === b.relation)))) &&
+            field(s.profile.titleField)?.type === 'string' && s.profile.tabs.length > 0 && s.profile.tabs.length <= 16 && keys(s.profile.tabs.map(t => t.id), label) && s.profile.tabs.every(t => label(t.label) && t.blocks.length > 0 && t.blocks.length <= 16 && t.blocks.every(b => label(b.label) && (b.kind === 'fields' ? !b.relation && b.schemaId === undefined && Number.isInteger(b.columns) && b.columns >= 1 && b.columns <= 4 && b.fields.length > 0 && fields(b.fields, k => displayable(field(k))) : b.kind === 'relation' && b.fields.length === 0 && typeof b.schemaId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.schemaId) && b.schemaId !== '00000000-0000-0000-0000-000000000000' && d.relations.some(r => r.key === b.relation)))) &&
             fields(s.form, k => field(k)?.editable === true) && d.fields.every(f => !f.editable || (!f.required && !f.keepInForm) || s.form.some(v => v.field === f.key));
     }
     catch {

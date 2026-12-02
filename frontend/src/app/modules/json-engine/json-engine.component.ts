@@ -6,9 +6,9 @@ import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from '../management/management-base';
 import { SchemaRendererComponent } from './schema-renderer.component';
-import { DirectoryFormComponent } from './directory-form.component';
+import { DictionaryFormComponent } from './dictionary-form.component';
 import { formForMode, validateSchema, type Draft, type Entity, type SchemaRecord } from './schema';
-import { schemaSource, schemaSourceById, type RegisteredSchemaCode } from './schema-source';
+import { schemaSourceById } from './schema-source';
 import { jsonEngineSources, type JsonEngineBehaviorContext, type JsonEngineLookup } from './json-engine-sources';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
 
@@ -16,11 +16,10 @@ type Editor = { action: string; target: Entity | null; schemaId: string; schema:
 const unavailable = 'Действие сейчас недоступно. Обновите сведения и проверьте полномочия.';
 
 /** One owner for list, profile, form, mutations and related views. Domain rules live in the source registration. */
-@Component({ standalone: true, selector: 'app-json-engine', imports: [NgComponentOutlet, NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DirectoryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './json-engine.component.html', styleUrl: '../management/management.css' })
+@Component({ standalone: true, selector: 'app-json-engine', imports: [NgComponentOutlet, NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './json-engine.component.html', styleUrl: '../management/management.css' })
 export class JsonEngineComponent extends ManagementBase {
-    // Compatibility input until UUID menu bindings and the new storage model are installed together.
-    readonly schemaId = input<string>();
-    readonly legacySource = input<RegisteredSchemaCode>();
+    readonly schemaId = input.required<string>();
+    readonly expectedSource = input<string>();
     readonly organizationId = input<string>();
     readonly parent = input<Entity | null>(null);
     readonly parentReady = input(false);
@@ -31,19 +30,17 @@ export class JsonEngineComponent extends ManagementBase {
     readonly editor = signal<Editor | null>(null);
     readonly draft = signal<Draft>({});
     private readonly schemaRequest = computed(() => {
-        if (this.schemaId()) return this.principal() ? schemaSourceById(this.schemaId()!) : null;
-        const key = this.legacySource();
-        return key && this.engineSource(key, undefined, this.organizationId()) ? schemaSource(key) : null;
+        return this.principal() ? schemaSourceById(this.schemaId()) : null;
     });
     readonly schemas = this.list<SchemaRecord>(() => this.schemaRequest());
-    private readonly sourceKey = computed(() => this.legacySource() ?? this.schemas.rows()[0]?.code ?? '');
+    private readonly sourceKey = computed(() => this.schemas.rows()[0]?.schema.source ?? '');
     private readonly definition = computed(() => jsonEngineSources.get(this.sourceKey()));
     private readonly behavior = computed(() => this.definition()?.behavior);
     private readonly context = computed(() => this.sourceContext(this.organizationId()));
     readonly definitionAvailable = computed(() => !!this.schemaRequest() && (!this.schemas.ready() || !!this.engineSource(this.sourceKey(), undefined, this.organizationId())));
     readonly usable = computed(() => {
         const r = this.schemas.rows()[0];
-        return r && (!this.schemaId() || r.id === this.schemaId()?.toLowerCase()) && (!this.legacySource() || r.code === this.legacySource()) && this.engineSource(this.sourceKey(), undefined, this.organizationId()) && this.behavior() && jsonEngineSources.matchesDefinition(this.sourceKey(), r.definition) && validateSchema(r.schema, r.definition) ? r : null;
+        return r && r.id === this.schemaId().toLowerCase() && (!this.expectedSource() || r.schema.source === this.expectedSource()) && this.engineSource(this.sourceKey(), undefined, this.organizationId()) && this.behavior() && jsonEngineSources.matchesDefinition(this.sourceKey(), r.definition) && validateSchema(r.schema, r.definition) ? r : null;
     });
     readonly data = this.list<Entity>(() => this.usable() && !this.selected() ? this.engineSource(this.sourceKey(), undefined, this.organizationId()) : null);
     readonly detail = this.list<Entity>(() => { const id = this.selected(); return this.usable() && id ? this.engineSource(this.sourceKey(), id, this.organizationId()) : null; });
@@ -71,7 +68,7 @@ export class JsonEngineComponent extends ManagementBase {
         super();
         this.owner.onDestroy(() => this.draft.set({}));
         effect(() => {
-            this.legacySource(); this.schemaId(); this.organizationId();
+            this.schemaId(); this.organizationId(); this.expectedSource();
             untracked(() => { this.selected.set(null); this.editor.set(null); this.draft.set({}); this.success.set(''); this.formError.set(''); });
         });
         effect(() => {
@@ -94,13 +91,17 @@ export class JsonEngineComponent extends ManagementBase {
         const parent = this.current();
         if (!parent || !this.usable()) return false;
         const relation = jsonEngineSources.relation(this.sourceKey(), key, this.context(), parent.id);
-        return !!relation && ![...this.ancestors(), this.sourceKey()].includes(relation.key);
+        const linked = this.relationSchemaId(key);
+        return !!relation && !!linked && ![...this.ancestors(), this.schemaId()].includes(linked);
     };
+    private relationSchemaId(key: string): string | undefined {
+        return this.usable()?.schema.profile.tabs.flatMap(tab => tab.blocks).find(block => block.kind === 'relation' && block.relation === key)?.schemaId;
+    }
     relatedInputs(key: string): Record<string, unknown> | null {
         const parent = this.current();
         if (!parent || !this.relationAllowed(key)) return null;
         const related = jsonEngineSources.relation(this.sourceKey(), key, this.context(), parent.id);
-        return related ? { legacySource: related.key, organizationId: related.context.organizationId, parent, parentReady: this.detail.ready() && !this.detail.error(), embedded: true, ancestors: [...this.ancestors(), this.sourceKey()] } : null;
+        return related ? { schemaId: this.relationSchemaId(key), expectedSource: related.key, organizationId: related.context.organizationId, parent, parentReady: this.detail.ready() && !this.detail.error(), embedded: true, ancestors: [...this.ancestors(), this.schemaId()] } : null;
     }
     openProfile(id: string): void { if (this.rowById().has(id) && !this.saving()) this.selected.set(id); }
     back(): void { if (!this.saving()) { this.close(); this.selected.set(null); } }

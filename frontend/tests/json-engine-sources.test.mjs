@@ -94,7 +94,7 @@ test('mutation dispatch uses only registered routes and requires the appropriate
 });
 
 test('unknown and mismatched schema metadata cannot select a source or operation', () => {
-    assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[{key:'edit'}],relations:[{key:'administrators'}]}), true);
+    assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[{key:'edit'}],relations:[{key:'administrators',source:'administrators'}]}), true);
     assert.equal(jsonEngineSources.matchesDefinition('roles', {code:'users',actions:[],relations:[]}), false);
     assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[{key:'delete'}],relations:[]}), false);
     assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[],relations:[{key:'users'}]}), false);
@@ -103,10 +103,10 @@ test('unknown and mismatched schema metadata cannot select a source or operation
 test('registration fails for ambiguous keys and missing relation targets', () => {
     const def = jsonEngineSources.get('organizations');
     const admin = jsonEngineSources.get('administrators');
-    assert.throws(() => createJsonEngineSourceRegistry([def, def]), /Invalid directory source/);
-    assert.throws(() => createJsonEngineSourceRegistry([def]), /Unknown related directory source/);
-    assert.throws(() => createJsonEngineSourceRegistry([{...def, actions:[def.actions[0],def.actions[0]]},admin]), /Invalid directory action/);
-    assert.throws(() => createJsonEngineSourceRegistry([{...def, resource:'enterprises/anything'},admin]), /Invalid directory source/);
+    assert.throws(() => createJsonEngineSourceRegistry([def, def]), /Invalid dictionary source/);
+    assert.throws(() => createJsonEngineSourceRegistry([def]), /Unknown related dictionary source/);
+    assert.throws(() => createJsonEngineSourceRegistry([{...def, actions:[def.actions[0],def.actions[0]]},admin]), /Invalid dictionary action/);
+    assert.throws(() => createJsonEngineSourceRegistry([{...def, resource:'enterprises/anything'},admin]), /Invalid dictionary source/);
     const unsafe = createJsonEngineSourceRegistry([{...def, resource:()=>'/api/enterprises/../auth'},admin]);
     assert.equal(unsafe.source('organizations', system('enterprise.read')), null);
     const custom = createJsonEngineSourceRegistry([{...def, relations:[], key:'other', resource:()=>'/api/some-other-module/entities'}]);

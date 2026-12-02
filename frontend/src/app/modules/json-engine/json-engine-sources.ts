@@ -79,22 +79,22 @@ function resourceURL(def: JsonEngineSourceDefinition, context: JsonEngineSourceC
 export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineSourceDefinition[]) {
     const byKey = new Map<string, JsonEngineSourceDefinition>();
     for (const def of definitions) {
-        if (!keyPattern.test(def.key) || byKey.has(def.key) || !def.name.trim() || !def.permission || typeof def.resource !== 'function' || !def.events.length || new Set(def.events).size !== def.events.length) throw new Error(`Invalid directory source: ${def.key}`);
+        if (!keyPattern.test(def.key) || byKey.has(def.key) || !def.name.trim() || !def.permission || typeof def.resource !== 'function' || !def.events.length || new Set(def.events).size !== def.events.length) throw new Error(`Invalid dictionary source: ${def.key}`);
         const actions = new Set<string>();
         for (const action of def.actions) {
-            if (!keyPattern.test(action.key) || actions.has(action.key) || (action.suffix !== undefined && !keyPattern.test(action.suffix))) throw new Error(`Invalid directory action: ${def.key}/${action.key}`);
+            if (!keyPattern.test(action.key) || actions.has(action.key) || (action.suffix !== undefined && !keyPattern.test(action.suffix))) throw new Error(`Invalid dictionary action: ${def.key}/${action.key}`);
             actions.add(action.key);
         }
         const relations = new Set<string>();
         for (const relation of def.relations) {
-            if (!keyPattern.test(relation.key) || relations.has(relation.key)) throw new Error(`Invalid directory relation: ${def.key}/${relation.key}`);
+            if (!keyPattern.test(relation.key) || relations.has(relation.key)) throw new Error(`Invalid dictionary relation: ${def.key}/${relation.key}`);
             relations.add(relation.key);
         }
         byKey.set(def.key, def);
     }
     for (const def of byKey.values()) for (const relation of def.relations) {
         const target = byKey.get(relation.source);
-        if (!target || target.lookupOnly) throw new Error(`Unknown related directory source: ${relation.source}`);
+        if (!target || target.lookupOnly) throw new Error(`Unknown related dictionary source: ${relation.source}`);
     }
     const get = (key: string) => byKey.get(key);
     const source = (key: string, context: JsonEngineSourceContext, itemId?: string): DataStoreSource | null => {
@@ -111,13 +111,13 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
         get,
         list: () => [...byKey.values()].filter(def => !def.lookupOnly),
         source,
-        /** During the compatible transition the server supplies trusted field metadata.
+        /** The server supplies trusted field metadata for independent schema validation.
          * Never accept a schema record for a different source or unknown action/relation. */
         matchesDefinition(key: string, metadata: Definition): boolean {
             const def = get(key);
             return !!def && !def.lookupOnly && metadata?.code === key && Array.isArray(metadata.actions) && Array.isArray(metadata.relations) &&
                 metadata.actions.every(a => def.actions.some(v => v.key === a.key)) &&
-                metadata.relations.every(r => def.relations.some(v => v.key === r.key));
+                metadata.relations.every(r => def.relations.some(v => v.key === r.key && v.source === r.source));
         },
         relation(key: string, relationKey: string, context: JsonEngineSourceContext, itemId: string): { key: string; context: JsonEngineSourceContext } | null {
             if (!validId(itemId) || !source(key, context)) return null;
@@ -305,7 +305,7 @@ const roleBehavior: JsonEngineSourceBehavior = {
     options: c => ({ permissions: (c.lookups['permissions']?.rows ?? []).map(p => ({ label: permissionName(text(p['code']), text(p['name'])), value: text(p['code']) })) }),
 };
 
-// Composition of application directory sources. No presentation schemas are declared here.
+// Composition of application dictionary sources. No presentation schemas are declared here.
 export type JsonEngineSourceRegistry = ReturnType<typeof createJsonEngineSourceRegistry>;
 export const jsonEngineSources: JsonEngineSourceRegistry = createJsonEngineSourceRegistry([
     {
