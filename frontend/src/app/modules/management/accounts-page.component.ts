@@ -5,11 +5,12 @@ import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from './management-base';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
-import { changedId, accountEvents, roleEvents, loginValid, passwordValid, personName, roleName, tenantURL, type Account, type Organization, type Role } from './management.types';
+import { changedId, loginValid, passwordValid, personName, roleName, type Account, type Organization, type Role } from './management.types';
 import { SchemaRendererComponent } from '../json-engine/schema-renderer.component';
 import { DirectoryFormComponent } from '../json-engine/directory-form.component';
 import { draftText, formForMode, validateSchema, type Draft, type Entity, type SchemaRecord } from '../json-engine/schema';
 import { schemaSource } from '../json-engine/schema-source';
+import { directorySources } from '../json-engine/directory-sources';
 
 type Editor = { kind: 'create' | 'edit' | 'activity' | 'password'; target?: Account };
 @Component({ standalone: true, selector: 'app-accounts-page', imports: [NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DirectoryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, styleUrl: './management.css', templateUrl: './accounts-page.component.html' })
@@ -19,15 +20,16 @@ export class AccountsPageComponent extends ManagementBase {
     readonly organizationConfirmed = input(false);
     readonly system = computed(() => this.principal()?.role.kind === 'system');
     readonly eid = computed(() => this.system() ? this.organization()?.id : this.principal()?.user.enterpriseId);
-    readonly url = () => tenantURL(this.eid() ?? '');
-    readonly canRead = computed(() => !!this.eid() && (this.system() ? this.has('enterprise.admin.manage') : this.has('user.read')));
-    readonly schemas = this.list<SchemaRecord>(() => this.canRead() ? schemaSource(this.system() ? 'administrators' : 'users') : null);
-    readonly usable = computed(() => { const r = this.schemas.rows()[0]; return r && validateSchema(r.schema, r.definition) ? r : null; });
+    readonly sourceKey = computed(() => this.system() ? 'administrators' as const : 'users' as const);
+    private readonly relatedOrganizationId = computed(() => this.system() ? this.organization()?.id : undefined);
+    readonly canRead = computed(() => !!this.directorySource(this.sourceKey(), undefined, this.relatedOrganizationId()));
+    readonly schemas = this.list<SchemaRecord>(() => this.canRead() ? schemaSource(this.sourceKey()) : null);
+    readonly usable = computed(() => { const r = this.schemas.rows()[0]; return r && directorySources.matchesDefinition(this.sourceKey(), r.definition) && validateSchema(r.schema, r.definition) ? r : null; });
     readonly selected = signal<string | null>(null);
-    readonly data = this.list<Account>(() => this.usable() && this.canRead() && !this.selected() ? ({ url: `${this.url()}/users`, events: this.system() ? ['enterprise.admin.changed'] : accountEvents, entityReads: true, order: 'login', enterpriseId: this.system() ? this.eid() ?? undefined : undefined }) : null);
-    readonly detail = this.list<Account>(() => { const u = this.selected(); return this.usable() && this.canRead() && u ? ({ url: `${this.url()}/users/${encodeURIComponent(u)}`, events: this.system() ? ['enterprise.admin.changed'] : accountEvents, single: true, eventId: u, enterpriseId: this.system() ? this.eid() ?? undefined : undefined }) : null; });
+    readonly data = this.list<Account>(() => this.usable() && this.canRead() && !this.selected() ? this.directorySource(this.sourceKey(), undefined, this.relatedOrganizationId()) : null);
+    readonly detail = this.list<Account>(() => { const u = this.selected(); return this.usable() && this.canRead() && u ? this.directorySource(this.sourceKey(), u, this.relatedOrganizationId()) : null; });
     readonly current = computed(() => this.selected() ? this.detail.rows().find(u => u.id === this.selected()) ?? null : null);
-    readonly roles = this.list<Role>(() => this.usable() && this.eid() && !this.system() && this.has('role.read') ? ({ url: `${this.url()}/roles`, events: roleEvents, entityReads: true, order: 'name' }) : null);
+    readonly roles = this.list<Role>(() => this.usable() && this.eid() && !this.system() && this.has('role.read') ? this.directorySource('roles') : null);
     readonly editor = signal<Editor | null>(null);
     readonly draft = signal<Draft>({});
     readonly allowedRoles = computed(() => this.roles.rows().filter(r => this.canManageRole(r)));
@@ -77,20 +79,19 @@ const target = this.target(event.row); if (!target || !this.canManage(target) ||
             this.formError.set('Статус изменился. Закройте форму и проверьте актуальные сведения.');
             return;
         }
-        const path = `${this.url()}/users`;
         const finish = (result: unknown) => { this.editor.set(null); this.draft.set({}); if (this.selected()) this.detail.reset(); else { const id = e.target?.id ?? changedId(result); if (id) this.data.refreshEntity(id); else this.data.reset(); } };
-        if (e.kind === 'activity' && e.target) { this.mutate(this.http.patch(`${path}/${e.target.id}/activity`, { isActive: !e.target.isActive }), finish, e.target.isActive ? 'Учётная запись деактивирована.' : 'Учётная запись активирована.'); return; }
+        if (e.kind === 'activity' && e.target) { this.mutateDirectory(this.sourceKey(), 'activity', e.target.id, { isActive: !e.target.isActive }, finish, e.target.isActive ? 'Учётная запись деактивирована.' : 'Учётная запись активирована.', this.relatedOrganizationId()); return; }
         const d = this.draft(), password = draftText(d, 'password');
         if (e.kind === 'create' || e.kind === 'password') {
             if (!passwordValid(password)) { this.formError.set('Введите допустимый пароль длиной не менее 4 символов.'); return; }
             if (password !== draftText(d, 'confirmation')) { this.formError.set('Пароли не совпадают.'); return; }
         }
-        if (e.kind === 'password' && e.target) { this.mutate(this.http.post(`${path}/${e.target.id}/password`, { password }), finish, 'Пароль изменён.'); return; }
+        if (e.kind === 'password' && e.target) { this.mutateDirectory(this.sourceKey(), 'password', e.target.id, { password }, finish, 'Пароль изменён.', this.relatedOrganizationId()); return; }
         const login = draftText(d, 'login'), firstName = draftText(d, 'firstName'), lastName = draftText(d, 'lastName'), middleName = draftText(d, 'middleName'), roleId = draftText(d, 'roleId');
         if (!loginValid(login)) { this.formError.set('Логин должен содержать от 3 до 100 латинских букв, цифр или символов . _ - @. Регистр имеет значение.'); return; }
         if ([firstName, lastName, middleName].some(v => Array.from(v.trim()).length > 100 || v.includes('\0'))) { this.formError.set('Имя, фамилия и отчество должны содержать не более 100 символов каждое.'); return; }
         if (!this.system() && (!this.roles.ready() || !this.allowedRoles().some(r => r.id === roleId))) { this.formError.set('Выберите доступную роль.'); return; }
         const body = { login: login.trim(), firstName: firstName.trim(), lastName: lastName.trim(), middleName: middleName.trim(), ...(this.system() ? {} : { roleId }) };
-        const request = e.target ? this.http.put(`${path}/${e.target.id}`, body) : this.http.post(path, { ...body, password }); this.mutate(request, finish, e.target ? 'Учётная запись обновлена.' : 'Учётная запись создана.');
+        this.mutateDirectory(this.sourceKey(), e.kind, e.target?.id, e.target ? body : { ...body, password }, finish, e.target ? 'Учётная запись обновлена.' : 'Учётная запись создана.', this.relatedOrganizationId());
     }
 }

@@ -5,11 +5,12 @@ import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from './management-base';
 import { AccountsPageComponent } from './accounts-page.component';
-import { changedId, organizationEvents, organizationURL, tenantURL, type Organization } from './management.types';
+import { changedId, type Organization } from './management.types';
 import { SchemaRendererComponent } from '../json-engine/schema-renderer.component';
 import { DirectoryFormComponent } from '../json-engine/directory-form.component';
 import { draftText, validateSchema, type Draft, type Entity, type SchemaRecord } from '../json-engine/schema';
 import { schemaSource } from '../json-engine/schema-source';
+import { directorySources } from '../json-engine/directory-sources';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
 type Editor = {
     kind: 'create' | 'edit' | 'activity';
@@ -17,12 +18,12 @@ type Editor = {
 };
 @Component({ standalone: true, selector: 'app-organizations-page', imports: [NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, AccountsPageComponent, SchemaRendererComponent, DirectoryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, styleUrl: './management.css', templateUrl: './organization-page.component.html' })
 export class OrganizationPageComponent extends ManagementBase {
-    readonly schemas = this.list<SchemaRecord>(() => this.has('enterprise.read') ? schemaSource('organizations') : null);
+    readonly schemas = this.list<SchemaRecord>(() => this.directorySource('organizations') ? schemaSource('organizations') : null);
     readonly record = computed(() => this.schemas.rows().find(r => r.code === 'organizations'));
-    readonly usable = computed(() => { const r = this.record(); return r && validateSchema(r.schema, r.definition) ? r : null; });
+    readonly usable = computed(() => { const r = this.record(); return r && directorySources.matchesDefinition('organizations', r.definition) && validateSchema(r.schema, r.definition) ? r : null; });
     readonly selected = signal<string | null>(null);
-    readonly data = this.list<Organization>(() => this.usable() && !this.selected() ? { url: organizationURL, events: organizationEvents, entityReads: true, order: 'createdAt' } : null);
-    readonly detail = this.list<Organization>(() => { const selected = this.selected(); return this.usable() && selected ? { url: tenantURL(selected), events: organizationEvents, single: true, eventId: selected } : null; });
+    readonly data = this.list<Organization>(() => this.usable() && !this.selected() ? this.directorySource('organizations') : null);
+    readonly detail = this.list<Organization>(() => { const selected = this.selected(); return this.usable() && selected ? this.directorySource('organizations', selected) : null; });
     readonly current = computed(() => this.selected() ? this.detail.rows().find(o => o.id === this.selected()) ?? null : null);
     readonly entities = computed<Entity[]>(() => this.data.rows().map(o => ({ ...o })));
     readonly entity = computed<Entity | null>(() => { const o = this.current(); return o ? { ...o } : null; });
@@ -30,7 +31,10 @@ export class OrganizationPageComponent extends ManagementBase {
     readonly draft = signal<Draft>({});
     readonly canCreate = computed(() => this.has('enterprise.create') && this.allowed('create'));
     constructor() { super(); effect(() => { if (this.schemas.unavailable() || this.data.unavailable() || this.detail.unavailable()) { this.editor.set(null); this.draft.set({}); this.formError.set(''); } }); }
-    readonly relationAllowed = (key: string) => key === 'administrators' && this.has('enterprise.admin.manage');
+    readonly relationAllowed = (key: string) => {
+        const item = this.current();
+        return !!item && !!directorySources.relation('organizations', key, this.sourceContext(), item.id);
+    };
     allowed(action: string): boolean { return this.usable()?.schema.actions.includes(action) ?? false; }
     readonly actionsFor = (item: Entity): RowAction[] => {
         const a: RowAction[] = []; if (this.selected() && !this.detail.ready()) return a; if (this.allowed('edit') && this.has('enterprise.update'))
@@ -90,7 +94,7 @@ export class OrganizationPageComponent extends ManagementBase {
         if (e.kind === 'activity' && e.target) {
             if (!this.allowed('activity') || !this.has(e.target.isActive ? 'enterprise.deactivate' : 'enterprise.activate'))
                 return;
-            this.mutate(this.http.patch(`${tenantURL(e.target.id)}/activity`, { isActive: !e.target.isActive }), finish, e.target.isActive ? 'Организация деактивирована.' : 'Организация активирована.');
+            this.mutateDirectory('organizations', 'activity', e.target.id, { isActive: !e.target.isActive }, finish, e.target.isActive ? 'Организация деактивирована.' : 'Организация активирована.');
             return;
         }
         if (e.target ? (!this.allowed('edit') || !this.has('enterprise.update')) : !this.canCreate())
@@ -101,6 +105,6 @@ export class OrganizationPageComponent extends ManagementBase {
             return;
         }
         const body = { name, description, timezone };
-        this.mutate(e.target ? this.http.put(tenantURL(e.target.id), body) : this.http.post(organizationURL, body), finish, e.target ? 'Организация обновлена.' : 'Организация создана.');
+        this.mutateDirectory('organizations', e.kind, e.target?.id, body, finish, e.target ? 'Организация обновлена.' : 'Организация создана.');
     }
 }
