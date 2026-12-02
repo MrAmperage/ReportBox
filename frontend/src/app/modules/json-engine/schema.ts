@@ -1,4 +1,4 @@
-export type FieldType = 'string' | 'textarea' | 'timezone' | 'status' | 'datetime';
+export type FieldType = 'string' | 'textarea' | 'timezone' | 'status' | 'datetime' | 'flag' | 'number' | 'textlist' | 'password' | 'reference' | 'multiselect';
 export interface FieldDefinition {
     key: string;
     label: string;
@@ -6,6 +6,8 @@ export interface FieldDefinition {
     editable: boolean;
     required: boolean;
     maxLength: number;
+    keepInForm?: boolean;
+    hint?: string;
     trueLabel?: string;
     falseLabel?: string;
 }
@@ -63,12 +65,27 @@ export type Entity = {
     id: string;
     [key: string]: unknown;
 };
-export type Draft = Record<string, string>;
+export type Draft = Record<string, string | string[]>;
+export type FormMode = 'create' | 'edit' | 'password';
+export interface SelectOption { label: string; value: string }
+export type FormOptions = Readonly<Record<string, SelectOption[]>>;
+export const draftText = (d: Draft, key: string): string => typeof d[key] === 'string' ? d[key] as string : '';
+export const draftList = (d: Draft, key: string): string[] => Array.isArray(d[key]) ? d[key] as string[] : [];
+export const displayable = (f: FieldDefinition | undefined): boolean => !!f && !['password', 'reference', 'multiselect'].includes(f.type);
+export function formForMode(schema: DirectorySchema, d: Definition, mode: FormMode, hidden: readonly string[] = []): DisplayField[] {
+    return schema.form.filter(f => {
+        const meta = fieldDefinition(d, f.field);
+        if (!meta?.editable || hidden.includes(f.field)) return false;
+        return mode === 'password' ? meta.type === 'password' : mode === 'create' || meta.type !== 'password';
+    });
+}
 export const fieldDefinition = (d: Definition, key: string) => d.fields.find(f => f.key === key);
 export function formatField(value: unknown, field: FieldDefinition | undefined): string {
     if (value === null || value === undefined || value === '')
         return '—';
-    if (field?.type === 'status')
+    if (field?.type === 'password' || field?.type === 'reference' || field?.type === 'multiselect') return '—';
+    if (field?.type === 'textlist') return Array.isArray(value) ? value.filter(v => typeof v === 'string').join('\n') || '—' : '—';
+    if (field?.type === 'status' || field?.type === 'flag')
         return value === true ? (field.trueLabel ?? 'Активно') : (field.falseLabel ?? 'Неактивно');
     if (field?.type === 'datetime') {
         const date = new Date(String(value));
@@ -80,7 +97,7 @@ export function filterEntities(rows: readonly Entity[], schema: DirectorySchema,
     const term = query.trim().toLocaleLowerCase('ru');
     const result = rows.filter(row => (!term || schema.search.some(key => String(row[key] ?? '').toLocaleLowerCase('ru').includes(term))) && schema.filters.every(key => !filters[key] || filters[key] === 'all' || row[key] === (filters[key] === 'active')));
     if (schema.columns.some(c => c.field === sort && c.sortable))
-        result.sort((a, b) => direction * (String(a[sort] ?? '').localeCompare(String(b[sort] ?? ''), 'ru', { numeric: true }) || a.id.localeCompare(b.id)));
+        result.sort((a, b) => direction * ((typeof a[sort] === 'number' && typeof b[sort] === 'number' ? Number(a[sort]) - Number(b[sort]) : String(a[sort] ?? '').localeCompare(String(b[sort] ?? ''), 'ru', { numeric: true })) || a.id.localeCompare(b.id)));
     return result;
 }
 // Check the editable subset before preview. The server independently validates all documents.
@@ -91,10 +108,10 @@ export function validateSchema(s: DirectorySchema, d: Definition): boolean {
         const keys = (a: unknown, allowed: (k: string) => boolean) => Array.isArray(a) && a.every(k => typeof k === 'string' && allowed(k)) && new Set(a).size === a.length;
         const fields = (a: DisplayField[], allowed: (k: string) => boolean) => Array.isArray(a) && a.length <= 32 && keys(a.map(f => f.field), allowed) && a.every(f => label(f.label));
         const relations = s.profile.tabs.flatMap(t => t.blocks.filter(b => b.kind === 'relation').map(b => b.relation));
-        return new Set(relations).size === relations.length && label(s.title) && fields(s.columns, k => !!field(k)) && s.columns.length > 0 && s.columns.every(c => Number.isInteger(c.width) && c.width >= 80 && c.width <= 800 && typeof c.sortable === 'boolean') &&
-            keys(s.search, k => ['string', 'textarea', 'timezone'].includes(field(k)?.type ?? '')) && keys(s.filters, k => field(k)?.type === 'status') && keys(s.actions, k => d.actions.some(a => a.key === k)) &&
-            field(s.profile.titleField)?.type === 'string' && s.profile.tabs.length > 0 && s.profile.tabs.length <= 16 && keys(s.profile.tabs.map(t => t.id), label) && s.profile.tabs.every(t => label(t.label) && t.blocks.length > 0 && t.blocks.length <= 16 && t.blocks.every(b => label(b.label) && (b.kind === 'fields' ? !b.relation && Number.isInteger(b.columns) && b.columns >= 1 && b.columns <= 4 && b.fields.length > 0 && fields(b.fields, k => !!field(k)) : b.kind === 'relation' && b.fields.length === 0 && d.relations.some(r => r.key === b.relation)))) &&
-            fields(s.form, k => field(k)?.editable === true) && d.fields.every(f => !f.editable || !f.required || s.form.some(v => v.field === f.key));
+        return new Set(relations).size === relations.length && label(s.title) && fields(s.columns, k => displayable(field(k))) && s.columns.length > 0 && s.columns.every(c => Number.isInteger(c.width) && c.width >= 80 && c.width <= 800 && typeof c.sortable === 'boolean') &&
+            keys(s.search, k => ['string', 'textarea', 'timezone'].includes(field(k)?.type ?? '')) && keys(s.filters, k => ['status', 'flag'].includes(field(k)?.type ?? '')) && keys(s.actions, k => d.actions.some(a => a.key === k)) &&
+            field(s.profile.titleField)?.type === 'string' && s.profile.tabs.length > 0 && s.profile.tabs.length <= 16 && keys(s.profile.tabs.map(t => t.id), label) && s.profile.tabs.every(t => label(t.label) && t.blocks.length > 0 && t.blocks.length <= 16 && t.blocks.every(b => label(b.label) && (b.kind === 'fields' ? !b.relation && Number.isInteger(b.columns) && b.columns >= 1 && b.columns <= 4 && b.fields.length > 0 && fields(b.fields, k => displayable(field(k))) : b.kind === 'relation' && b.fields.length === 0 && d.relations.some(r => r.key === b.relation)))) &&
+            fields(s.form, k => field(k)?.editable === true) && d.fields.every(f => !f.editable || (!f.required && !f.keepInForm) || s.form.some(v => v.field === f.key));
     }
     catch {
         return false;

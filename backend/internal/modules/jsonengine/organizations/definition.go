@@ -6,7 +6,7 @@ import (
 )
 
 func definition() j.Definition {
-	return j.Definition{Code: "organizations", CreateLabel: "Создать организацию", Permission: "enterprise.read", Fields: []j.FieldDefinition{
+	return j.Definition{Code: "organizations", CreateLabel: "Создать организацию", Permission: "enterprise.read", Global: true, Fields: []j.FieldDefinition{
 		{Key: "name", Label: "Наименование", Type: "string", Editable: true, Required: true, MaxLength: 200},
 		{Key: "description", Label: "Описание", Type: "textarea", Editable: true, MaxLength: 2000},
 		{Key: "timezone", Label: "Часовой пояс", Type: "timezone", Editable: true, Required: true},

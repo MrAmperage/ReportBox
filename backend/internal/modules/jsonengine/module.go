@@ -90,6 +90,12 @@ var Module = fx.Module("jsonengine", fx.Provide(newService), fx.Provide(fx.Annot
 func system(p authentication.Principal) bool {
 	return p.Role.Kind == "system" && p.User.EnterpriseID == nil
 }
+
+// Only configuration, not entity records, may be read across scopes by System.
+func canReadDefinition(p authentication.Principal, d Definition) bool {
+	tenant := p.Role.Kind != "system" && p.User.EnterpriseID != nil
+	return d.allowsRead(system(p), tenant, p.Has(manage), p.Has(d.Permission))
+}
 func (s *service) register(r chi.Router) {
 	r.Route("/api/json-engine", func(r chi.Router) {
 		r.Use(s.auth.CSRF)
@@ -132,7 +138,7 @@ func (s *service) view(r Record, p authentication.Principal) (View, error) {
 	if !ok {
 		return View{}, gorm.ErrRecordNotFound
 	}
-	if !system(p) || (!p.Has(manage) && !p.Has(d.Permission)) {
+	if !canReadDefinition(p, d) {
 		return View{}, authentication.ErrForbidden
 	}
 	return View{Record: r, Definition: d}, nil
@@ -140,7 +146,7 @@ func (s *service) view(r Record, p authentication.Principal) (View, error) {
 func (s *service) list(w http.ResponseWriter, r *http.Request) {
 	out := []View{}
 	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
-		if !system(p) {
+		if !system(p) || !p.Has(manage) {
 			return authentication.ErrForbidden
 		}
 		var records []Record
@@ -171,9 +177,6 @@ func (s *service) get(w http.ResponseWriter, r *http.Request) {
 	}
 	var out View
 	err = s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
-		if !system(p) {
-			return authentication.ErrForbidden
-		}
 		var record Record
 		if e := tx.First(&record, "id = ?", id).Error; e != nil {
 			return e
@@ -262,10 +265,14 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, rev int64, doc 
 		return nil
 	})
 	if err == nil {
-		if e := s.bus.Publish(eventName, events.Scope{}, struct {
-			ID uuid.UUID `json:"id"`
-		}{id}); e != nil {
-			s.log.Warn("JsonEngine event failed", "error", e)
+		// The management notification and the source-specific reader notification
+		// contain only the schema UUID. Explicit SSE policies gate each source.
+		for _, name := range []string{eventName, "jsonengine.schema." + out.Code + ".updated"} {
+			if e := s.bus.Publish(name, events.Scope{}, struct {
+				ID uuid.UUID `json:"id"`
+			}{id}); e != nil {
+				s.log.Warn("JsonEngine event failed", "error", e)
+			}
 		}
 	}
 	reply(w, out, err)
@@ -275,14 +282,11 @@ func (s *service) getByCode(w http.ResponseWriter, r *http.Request) {
 	code := chi.URLParam(r, "code")
 	var out View
 	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
-		if !system(p) {
-			return authentication.ErrForbidden
-		}
 		d, ok := s.defs[code]
 		if !ok {
 			return gorm.ErrRecordNotFound
 		}
-		if !p.Has(d.Permission) && !p.Has(manage) {
+		if !canReadDefinition(p, d) {
 			return authentication.ErrForbidden
 		}
 		var record Record

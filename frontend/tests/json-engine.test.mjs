@@ -1,7 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchema,filterEntities,formatField} from '../src/app/modules/json-engine/schema.ts';
+import {validateSchema,filterEntities,formatField,formForMode,draftText,draftList} from '../src/app/modules/json-engine/schema.ts';
 const d={code:'organizations',fields:[{key:'name',type:'string',editable:true,required:true},{key:'isActive',type:'status'}],actions:[{key:'edit'}],relations:[{key:'administrators'}]};
 const schema=()=>({title:'Организации',columns:[{field:'name',label:'Имя',width:200,sortable:true}],search:['name'],filters:['isActive'],profile:{titleField:'name',tabs:[{id:'main',label:'Основное',blocks:[{kind:'fields',label:'Сведения',columns:2,fields:[{field:'name',label:'Имя'}]}]}]},form:[{field:'name',label:'Имя'}],actions:['edit']});
 test('schema validation rejects unknown fields, missing required fields, invalid layout and actions',()=>{assert.equal(validateSchema(schema(),d),true);for(const edit of [s=>s.columns[0].field='passwordHash',s=>s.form=[],s=>s.columns[0].width=0,s=>s.actions=['delete'],s=>s.filters=['name'],s=>s.search=null,s=>s.profile.tabs=[]]){const s=schema();edit(s);assert.equal(validateSchema(s,d),false)}});
 test('schema projections filter and sort local rows without modifying input',()=>{const rows=[{id:'b',name:'Бета',isActive:false},{id:'a',name:'Альфа',isActive:true}];assert.deepEqual(filterEntities(rows,schema(),'АЛЬ',{isActive:'active'},'',1).map(r=>r.id),['a']);assert.deepEqual(filterEntities(rows,schema(),'',{},'name',1).map(r=>r.id),['a','b']);assert.equal(rows[0].id,'b');assert.equal(formatField(true,{type:'status',trueLabel:'Активна'}),'Активна')});
+
+test('input-only fields can never appear in columns, profile or filters',()=>{
+    const def={...d,fields:[...d.fields,{key:'password',label:'Пароль',type:'password',editable:true,required:true},{key:'roleId',label:'Роль',type:'reference',editable:true,required:true},{key:'permissions',label:'Полномочия',type:'multiselect',editable:true,keepInForm:true}]};
+    const make=()=>{const s=schema();s.form.push({field:'password',label:'Пароль'},{field:'roleId',label:'Роль'},{field:'permissions',label:'Полномочия'});return s;};
+    assert.equal(validateSchema(make(),def),true);
+    for(const key of ['password','roleId','permissions']){
+        let s=make();s.columns[0].field=key;assert.equal(validateSchema(s,def),false);
+        s=make();s.profile.tabs[0].blocks[0].fields[0].field=key;assert.equal(validateSchema(s,def),false);
+        s=make();s.search=[key];assert.equal(validateSchema(s,def),false);
+        s=make();s.form=s.form.filter(f=>f.field!==key);assert.equal(validateSchema(s,def),false);
+    }
+    assert.equal(formatField('never render this',{type:'password'}),'—');
+});
+test('create, edit and password reset use the same schema with trusted field modes',()=>{
+    const def={...d,fields:[...d.fields,{key:'password',type:'password',editable:true,required:true},{key:'confirmation',type:'password',editable:true,required:true},{key:'permissions',type:'multiselect',editable:true,keepInForm:true}]};
+    const s=schema();s.form.push({field:'password',label:'Пароль'},{field:'confirmation',label:'Повтор'},{field:'permissions',label:'Полномочия'});
+    assert.deepEqual(formForMode(s,def,'create').map(f=>f.field),['name','password','confirmation','permissions']);
+    assert.deepEqual(formForMode(s,def,'edit').map(f=>f.field),['name','permissions']);
+    assert.deepEqual(formForMode(s,def,'password').map(f=>f.field),['password','confirmation']);
+    assert.deepEqual(formForMode(s,def,'create',['permissions']).map(f=>f.field),['name','password','confirmation']);
+    assert.equal(draftText({password:'secret'},'password'),'secret');assert.deepEqual(draftList({permissions:['user.read']},'permissions'),['user.read']);
+    assert.deepEqual(draftList({permissions:'user.read'},'permissions'),[]);
+});
+test('role flags, numeric counts and readonly permission labels use generic projections',()=>{
+    const def={...d,fields:[...d.fields,{key:'isSystem',type:'flag'},{key:'permissionCount',type:'number'},{key:'permissionNames',type:'textlist'}]};
+    const s=schema();s.columns.push({field:'permissionCount',label:'Количество',width:100,sortable:true});s.filters=['isSystem'];
+    assert.equal(validateSchema(s,def),true);
+    const rows=[{id:'a',name:'А',isSystem:true,permissionCount:10},{id:'b',name:'Б',isSystem:false,permissionCount:2}];
+    assert.deepEqual(filterEntities(rows,s,'',{},'permissionCount',1).map(r=>r.id),['b','a']);
+    assert.deepEqual(filterEntities(rows,s,'',{isSystem:'inactive'},'',1).map(r=>r.id),['b']);
+    assert.equal(formatField(false,{type:'flag',falseLabel:'Пользовательская'}),'Пользовательская');
+    assert.equal(formatField(['Просмотр','Создание'],{type:'textlist'}),'Просмотр\nСоздание');
+});

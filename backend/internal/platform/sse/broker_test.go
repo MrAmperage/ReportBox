@@ -121,3 +121,38 @@ func TestJsonEnginePolicy(t *testing.T) {
 		t.Fatalf("unexpected projection: %s %t", data, ok)
 	}
 }
+
+func TestJsonEngineReaderPolicy(t *testing.T) {
+	eid := uuid.NewString()
+	user := audience{enterpriseID: eid, grants: map[string]bool{"user.read": true}}
+	role := audience{enterpriseID: eid, grants: map[string]bool{"role.read": true}}
+	sys := audience{system: true, grants: map[string]bool{"enterprise.read": true, "enterprise.admin.manage": true, "user.read": true, "role.read": true, "jsonengine.manage": true}}
+	tenantForged := audience{enterpriseID: eid, grants: map[string]bool{"enterprise.admin.manage": true, "enterprise.read": true, "jsonengine.manage": true}}
+	for _, tc := range []struct {
+		a    audience
+		kind string
+		want bool
+	}{
+		{user, "jsonengine.schema.users.updated", true}, {user, "jsonengine.schema.roles.updated", false}, {role, "jsonengine.schema.roles.updated", true},
+		{role, "jsonengine.schema.users.updated", false}, {user, "jsonengine.schema.updated", false}, {sys, "jsonengine.schema.users.updated", false}, {sys, "jsonengine.schema.roles.updated", false},
+		{sys, "jsonengine.schema.organizations.updated", true}, {sys, "jsonengine.schema.administrators.updated", true}, {tenantForged, "jsonengine.schema.organizations.updated", false}, {tenantForged, "jsonengine.schema.administrators.updated", false},
+		{audience{}, "jsonengine.schema.users.updated", false}, {sys, "jsonengine.schema.unknown.updated", false},
+	} {
+		if got := tc.a.allows(events.Event{Type: tc.kind}); got != tc.want {
+			t.Errorf("%s: %t want %t", tc.kind, got, tc.want)
+		}
+	}
+	id := uuid.NewString()
+	e := events.Event{Type: "jsonengine.schema.users.updated", Data: `{"id":"` + id + `","schema":{"secret":true}}`}
+	data, ok := project(e)
+	if !ok || string(data) != `{"id":"`+id+`"}` {
+		t.Fatal("wrong projection", string(data), ok)
+	}
+	e.Scope.EnterpriseID = eid
+	if user.allows(e) {
+		t.Fatal("entity-scoped schema event accepted")
+	}
+	if _, ok := project(e); ok {
+		t.Fatal("entity-scoped schema event projected")
+	}
+}

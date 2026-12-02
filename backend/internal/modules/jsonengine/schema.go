@@ -55,6 +55,8 @@ type FieldDefinition struct {
 	Editable   bool   `json:"editable"`
 	Required   bool   `json:"required"`
 	MaxLength  int    `json:"maxLength"`
+	KeepInForm bool   `json:"keepInForm,omitempty"`
+	Hint       string `json:"hint,omitempty"`
 	TrueLabel  string `json:"trueLabel,omitempty"`
 	FalseLabel string `json:"falseLabel,omitempty"`
 }
@@ -66,10 +68,22 @@ type Definition struct {
 	Code        string            `json:"code"`
 	CreateLabel string            `json:"createLabel,omitempty"`
 	Permission  string            `json:"-"`
+	Global      bool              `json:"-"`
 	Fields      []FieldDefinition `json:"fields"`
 	Actions     []Option          `json:"actions"`
 	Relations   []Option          `json:"relations"`
 	Default     Schema            `json:"-"`
+}
+
+// A schema is shared configuration. System's management grant is not data access.
+func (d Definition) allowsRead(system, tenant, management, read bool) bool {
+	if system && tenant {
+		return false
+	}
+	if system {
+		return management || (d.Global && read)
+	}
+	return tenant && !d.Global && read
 }
 
 func textOK(s string) bool {
@@ -85,9 +99,13 @@ func (d Definition) Validate(s Schema) error {
 		fields[f.Key] = f
 	}
 	validField := func(key string) bool { _, ok := fields[key]; return ok }
+	displayField := func(key string) bool {
+		f, ok := fields[key]
+		return ok && f.Type != "password" && f.Type != "reference" && f.Type != "multiselect"
+	}
 	seen := map[string]bool{}
 	for _, c := range s.Columns {
-		if !validField(c.Field) || seen[c.Field] || !textOK(c.Label) || c.Width < 80 || c.Width > 800 {
+		if !displayField(c.Field) || seen[c.Field] || !textOK(c.Label) || c.Width < 80 || c.Width > 800 {
 			return invalid
 		}
 		seen[c.Field] = true
@@ -107,7 +125,7 @@ func (d Definition) Validate(s Schema) error {
 	}
 	if !checkKeys(s.Search, func(k string) bool {
 		return validField(k) && (fields[k].Type == "string" || fields[k].Type == "textarea" || fields[k].Type == "timezone")
-	}) || !checkKeys(s.Filters, func(k string) bool { return validField(k) && fields[k].Type == "status" }) || !checkKeys(s.Actions, func(k string) bool {
+	}) || !checkKeys(s.Filters, func(k string) bool { return validField(k) && (fields[k].Type == "status" || fields[k].Type == "flag") }) || !checkKeys(s.Actions, func(k string) bool {
 		for _, a := range d.Actions {
 			if a.Key == k {
 				return true
@@ -135,7 +153,7 @@ func (d Definition) Validate(s Schema) error {
 				}
 				keys := map[string]bool{}
 				for _, f := range b.Fields {
-					if !validField(f.Field) || keys[f.Field] || !textOK(f.Label) {
+					if !displayField(f.Field) || keys[f.Field] || !textOK(f.Label) {
 						return invalid
 					}
 					keys[f.Field] = true
@@ -165,7 +183,7 @@ func (d Definition) Validate(s Schema) error {
 		seen[f.Field] = true
 	}
 	for _, f := range d.Fields {
-		if f.Editable && f.Required && !seen[f.Key] {
+		if f.Editable && (f.Required || f.KeepInForm) && !seen[f.Key] {
 			return invalid
 		}
 	}

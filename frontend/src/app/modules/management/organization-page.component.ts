@@ -8,7 +8,8 @@ import { AccountsPageComponent } from './accounts-page.component';
 import { changedId, organizationEvents, organizationURL, tenantURL, type Organization } from './management.types';
 import { SchemaRendererComponent } from '../json-engine/schema-renderer.component';
 import { DirectoryFormComponent } from '../json-engine/directory-form.component';
-import { validateSchema, type Draft, type Entity, type SchemaRecord } from '../json-engine/schema';
+import { draftText, validateSchema, type Draft, type Entity, type SchemaRecord } from '../json-engine/schema';
+import { schemaSource } from '../json-engine/schema-source';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
 type Editor = {
     kind: 'create' | 'edit' | 'activity';
@@ -16,7 +17,7 @@ type Editor = {
 };
 @Component({ standalone: true, selector: 'app-organizations-page', imports: [NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, AccountsPageComponent, SchemaRendererComponent, DirectoryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, styleUrl: './management.css', templateUrl: './organization-page.component.html' })
 export class OrganizationPageComponent extends ManagementBase {
-    readonly schemas = this.list<SchemaRecord>(() => this.has('enterprise.read') ? { url: '/api/json-engine/schemas/by-code/organizations', events: ['jsonengine.schema.updated'], single: true } : null);
+    readonly schemas = this.list<SchemaRecord>(() => this.has('enterprise.read') ? schemaSource('organizations') : null);
     readonly record = computed(() => this.schemas.rows().find(r => r.code === 'organizations'));
     readonly usable = computed(() => { const r = this.record(); return r && validateSchema(r.schema, r.definition) ? r : null; });
     readonly selected = signal<Organization | null>(null);
@@ -30,42 +31,56 @@ export class OrganizationPageComponent extends ManagementBase {
     readonly canCreate = computed(() => this.has('enterprise.create') && this.allowed('create'));
     readonly relationAllowed = (key: string) => key === 'administrators' && this.has('enterprise.admin.manage');
     allowed(action: string): boolean { return this.usable()?.schema.actions.includes(action) ?? false; }
-    readonly actionsFor = (item: Entity): RowAction[] => { const a: RowAction[] = []; if (this.allowed('edit') && this.has('enterprise.update'))
-        a.push({ id: 'edit', label: 'Редактировать' }); if (this.allowed('activity') && this.has(item['isActive'] === true ? 'enterprise.deactivate' : 'enterprise.activate'))
-        a.push({ id: 'activity', label: item['isActive'] === true ? 'Деактивировать' : 'Активировать', danger: item['isActive'] === true }); return a; };
-    openProfile(id: string): void { const o = this.data.rows().find(v => v.id === id); if (o)
-        this.selected.set(o); }
-    refresh(): void { if (this.selected())
-        this.detail.reset();
-    else
-        this.data.reset(); }
-    openEditor(target?: Organization): void { if (target ? (!this.allowed('edit') || !this.has('enterprise.update')) : !this.canCreate())
-        return; this.formError.set(''); this.success.set(''); this.draft.set({ name: target?.name ?? '', description: target?.description ?? '', timezone: target?.timezone ?? 'UTC' }); this.editor.set({ kind: target ? 'edit' : 'create', target }); }
-    action(e: RecycleAction): void { const target = this.selected() ? this.current() : this.data.rows().find(o => o.id === e.row); if (!target || target.id !== e.row || this.saving())
-        return; if (e.action === 'edit')
-        this.openEditor(target);
-    else if (e.action === 'activity' && this.allowed('activity') && this.has(target.isActive ? 'enterprise.deactivate' : 'enterprise.activate')) {
-        this.formError.set('');
-        this.success.set('');
-        this.editor.set({ kind: 'activity', target });
-    } }
-    close(): void { if (!this.saving()) {
-        this.editor.set(null);
-        this.formError.set('');
-    } }
+    readonly actionsFor = (item: Entity): RowAction[] => {
+        const a: RowAction[] = []; if (this.selected() && !this.detail.ready()) return a; if (this.allowed('edit') && this.has('enterprise.update'))
+            a.push({ id: 'edit', label: 'Редактировать' }); if (this.allowed('activity') && this.has(item['isActive'] === true ? 'enterprise.deactivate' : 'enterprise.activate'))
+            a.push({ id: 'activity', label: item['isActive'] === true ? 'Деактивировать' : 'Активировать', danger: item['isActive'] === true }); return a;
+    };
+    openProfile(id: string): void {
+        const o = this.data.rows().find(v => v.id === id); if (o)
+            this.selected.set(o);
+    }
+    refresh(): void {
+        if (this.selected())
+            this.detail.reset();
+        else
+            this.data.reset();
+    }
+    openEditor(target?: Organization): void {
+        if (target ? (!this.allowed('edit') || !this.has('enterprise.update')) : !this.canCreate())
+            return; this.formError.set(''); this.success.set(''); this.draft.set({ name: target?.name ?? '', description: target?.description ?? '', timezone: target?.timezone ?? 'UTC' }); this.editor.set({ kind: target ? 'edit' : 'create', target });
+    }
+    action(e: RecycleAction): void {
+        if (this.selected() && !this.detail.ready()) return; const target = this.selected() ? this.current() : this.data.rows().find(o => o.id === e.row); if (!target || target.id !== e.row || this.saving())
+            return; if (e.action === 'edit')
+            this.openEditor(target);
+        else if (e.action === 'activity' && this.allowed('activity') && this.has(target.isActive ? 'enterprise.deactivate' : 'enterprise.activate')) {
+            this.formError.set('');
+            this.success.set('');
+            this.editor.set({ kind: 'activity', target });
+        }
+    }
+    close(): void {
+        if (!this.saving()) {
+            this.editor.set(null);
+            this.formError.set('');
+        }
+    }
     submit(): void {
         const e = this.editor();
         if (!e || this.saving())
             return;
-        const finish = (result: unknown) => { this.editor.set(null); if (this.selected())
-            this.detail.reset();
-        else {
-            const id = e.target?.id ?? changedId(result);
-            if (id)
-                this.data.refreshEntity(id);
-            else
-                this.data.reset();
-        } };
+        const finish = (result: unknown) => {
+            this.editor.set(null); if (this.selected())
+                this.detail.reset();
+            else {
+                const id = e.target?.id ?? changedId(result);
+                if (id)
+                    this.data.refreshEntity(id);
+                else
+                    this.data.reset();
+            }
+        };
         if (e.kind === 'activity' && e.target) {
             if (!this.allowed('activity') || !this.has(e.target.isActive ? 'enterprise.deactivate' : 'enterprise.activate'))
                 return;
@@ -74,7 +89,7 @@ export class OrganizationPageComponent extends ManagementBase {
         }
         if (e.target ? (!this.allowed('edit') || !this.has('enterprise.update')) : !this.canCreate())
             return;
-        const d = this.draft(), name = (d['name'] ?? '').trim(), description = (d['description'] ?? '').trim(), timezone = d['timezone'] ?? '';
+        const d = this.draft(), name = draftText(d, 'name').trim(), description = draftText(d, 'description').trim(), timezone = draftText(d, 'timezone');
         if (!name || Array.from(name).length > 200 || Array.from(description).length > 2000 || !timezone || name.includes('\0') || description.includes('\0')) {
             this.formError.set('Укажите наименование до 200 символов, описание до 2000 символов и часовой пояс.');
             return;

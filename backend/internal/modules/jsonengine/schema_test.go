@@ -36,3 +36,46 @@ func TestDecodeStrict(t *testing.T) {
 		}
 	}
 }
+
+func TestInputOnlyFieldsAndFlags(t *testing.T) {
+	d, s := fixture()
+	d.Fields = append(d.Fields, FieldDefinition{Key: "password", Type: "password", Editable: true, Required: true}, FieldDefinition{Key: "roleId", Type: "reference", Editable: true, Required: true}, FieldDefinition{Key: "permissions", Type: "multiselect", Editable: true, KeepInForm: true}, FieldDefinition{Key: "isSystem", Type: "flag"})
+	s.Form = append(s.Form, FormField{Field: "password", Label: "Пароль"}, FormField{Field: "roleId", Label: "Роль"}, FormField{Field: "permissions", Label: "Полномочия"})
+	s.Filters = []string{"isSystem"}
+	if err := d.Validate(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"password", "roleId", "permissions"} {
+		col := s.Columns[0].Field
+		s.Columns[0].Field = key
+		if d.Validate(s) == nil {
+			t.Fatalf("input-only column: %s", key)
+		}
+		s.Columns[0].Field = col
+		profile := &s.Profile.Tabs[0].Blocks[0].Fields[0]
+		old := profile.Field
+		profile.Field = key
+		if d.Validate(s) == nil {
+			t.Fatalf("input-only profile: %s", key)
+		}
+		profile.Field = old
+	}
+	s.Form = s.Form[:len(s.Form)-1]
+	if d.Validate(s) == nil {
+		t.Fatal("required layout field removed")
+	}
+}
+
+func TestDefinitionReadScopes(t *testing.T) {
+	for _, tc := range []struct{ global, system, tenant, manage, read, want bool }{
+		{true, true, false, true, false, true}, {false, true, false, true, false, true},
+		{true, true, false, false, true, true}, {false, true, false, false, true, false},
+		{false, false, true, false, true, true}, {false, false, true, true, false, false},
+		{true, false, true, true, true, false}, {true, false, false, true, true, false},
+		{false, true, true, true, true, false}, {false, false, false, false, true, false},
+	} {
+		if got := (Definition{Global: tc.global}).allowsRead(tc.system, tc.tenant, tc.manage, tc.read); got != tc.want {
+			t.Errorf("%+v: %t", tc, got)
+		}
+	}
+}
