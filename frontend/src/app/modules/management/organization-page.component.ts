@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, signal } from '@angular/core';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
@@ -20,15 +20,16 @@ export class OrganizationPageComponent extends ManagementBase {
     readonly schemas = this.list<SchemaRecord>(() => this.has('enterprise.read') ? schemaSource('organizations') : null);
     readonly record = computed(() => this.schemas.rows().find(r => r.code === 'organizations'));
     readonly usable = computed(() => { const r = this.record(); return r && validateSchema(r.schema, r.definition) ? r : null; });
-    readonly selected = signal<Organization | null>(null);
+    readonly selected = signal<string | null>(null);
     readonly data = this.list<Organization>(() => this.usable() && !this.selected() ? { url: organizationURL, events: organizationEvents, entityReads: true, order: 'createdAt' } : null);
-    readonly detail = this.list<Organization>(() => { const selected = this.selected(); return this.usable() && selected ? { url: tenantURL(selected.id), events: organizationEvents, single: true, eventId: selected.id } : null; });
-    readonly current = computed(() => this.selected() ? this.detail.rows().find(o => o.id === this.selected()?.id) ?? this.selected() : null);
+    readonly detail = this.list<Organization>(() => { const selected = this.selected(); return this.usable() && selected ? { url: tenantURL(selected), events: organizationEvents, single: true, eventId: selected } : null; });
+    readonly current = computed(() => this.selected() ? this.detail.rows().find(o => o.id === this.selected()) ?? null : null);
     readonly entities = computed<Entity[]>(() => this.data.rows().map(o => ({ ...o })));
     readonly entity = computed<Entity | null>(() => { const o = this.current(); return o ? { ...o } : null; });
     readonly editor = signal<Editor | null>(null);
     readonly draft = signal<Draft>({});
     readonly canCreate = computed(() => this.has('enterprise.create') && this.allowed('create'));
+    constructor() { super(); effect(() => { if (this.schemas.unavailable() || this.data.unavailable() || this.detail.unavailable()) { this.editor.set(null); this.draft.set({}); this.formError.set(''); } }); }
     readonly relationAllowed = (key: string) => key === 'administrators' && this.has('enterprise.admin.manage');
     allowed(action: string): boolean { return this.usable()?.schema.actions.includes(action) ?? false; }
     readonly actionsFor = (item: Entity): RowAction[] => {
@@ -38,7 +39,7 @@ export class OrganizationPageComponent extends ManagementBase {
     };
     openProfile(id: string): void {
         const o = this.data.rows().find(v => v.id === id); if (o)
-            this.selected.set(o);
+            this.selected.set(o.id);
     }
     refresh(): void {
         if (this.selected())
@@ -70,6 +71,11 @@ export class OrganizationPageComponent extends ManagementBase {
         const e = this.editor();
         if (!e || this.saving())
             return;
+        const current = e.target ? (this.selected() ? (this.detail.ready() ? this.current() : null) : (this.data.ready() && !this.data.error() ? this.data.rows().find(o => o.id === e.target?.id) : undefined)) : null;
+        if (e.target && (!current || current.id !== e.target.id || (e.kind === 'activity' && current.isActive !== e.target.isActive))) {
+            this.formError.set('Запись изменилась или недоступна. Закройте форму и проверьте актуальные сведения.');
+            return;
+        }
         const finish = (result: unknown) => {
             this.editor.set(null); if (this.selected())
                 this.detail.reset();

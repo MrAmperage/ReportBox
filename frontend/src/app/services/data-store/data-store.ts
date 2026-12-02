@@ -50,10 +50,12 @@ export class DataStore<T extends Identified> {
   private readonly loading = signal(false);
   private readonly initialized = signal(false);
   private readonly failure = signal("");
+  private readonly unavailableState = signal(false);
   readonly rows = this.state.asReadonly();
   readonly busy = this.loading.asReadonly();
   readonly ready = this.initialized.asReadonly();
   readonly error = this.failure.asReadonly();
+  readonly unavailable = this.unavailableState.asReadonly();
   private readonly pending = new ReadQueue();
   private requestSub?: Subscription;
   private readonly eventSub: Subscription;
@@ -114,6 +116,7 @@ export class DataStore<T extends Identified> {
       next: (rows) => {
         if (this.stopped) return;
         this.state.set(rows);
+        this.unavailableState.set(false);
         // A later queued snapshot invalidation will be processed immediately.
         if (task.kind === "snapshot" && !this.pending.needsSnapshot)
           this.initialized.set(true);
@@ -123,9 +126,11 @@ export class DataStore<T extends Identified> {
         this.initialized.set(false);
         if (
           error instanceof HttpErrorResponse &&
-          (error.status === 401 || error.status === 403)
-        )
+          (error.status === 401 || error.status === 403 || error.status === 404)
+        ) {
           this.state.set([]);
+          this.unavailableState.set(true);
+        }
         this.failure.set(userErrorMessage(error, "read"));
         this.loading.set(false);
         this.pending.all();
@@ -147,6 +152,7 @@ export class DataStore<T extends Identified> {
     this.loading.set(false);
     this.initialized.set(false);
     this.failure.set("");
+    this.unavailableState.set(false);
   }
 }
 
@@ -257,6 +263,7 @@ export class DataStoreConnection<T extends Identified> {
   readonly busy = computed(() => this.active()?.busy() ?? false);
   readonly ready = computed(() => this.active()?.ready() ?? false);
   readonly error = computed(() => this.active()?.error() ?? "");
+  readonly unavailable = computed(() => this.active()?.unavailable() ?? false);
   constructor(
     registry: DataStoreRegistry,
     source: () => DataStoreSource | null,

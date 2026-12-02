@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, TemplateRef } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, TemplateRef, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NzButtonModule } from 'ng-zorro-antd/button';
@@ -9,16 +9,20 @@ import { NzTabsModule } from 'ng-zorro-antd/tabs';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { RecycleViewComponent, type RecycleRow, type RowAction, type RecycleAction } from '../../shared/recycle-view/recycle-view.component';
-import { fieldDefinition, filterEntities, formatField, type DirectorySchema, type Definition, type Entity } from './schema';
+import { fieldDefinition, filterEntities, formatField, normalizeDirectoryState, type DirectorySchema, type Definition, type Entity } from './schema';
 @Component({
     selector: 'app-schema-renderer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [FormsModule, NgTemplateOutlet, NzButtonModule, NzInputModule, NzSelectModule, NzBadgeModule, NzTabsModule, NzAlertModule, NzSpinModule, RecycleViewComponent],
     template: `
-@if (entity(); as item) {
+@if (profile() && !entity()) {
+  <div class="head"><button nz-button nzType="link" (click)="back.emit()">← {{schema().title}}</button></div>
+  @if(error()){<nz-alert nzType="warning" nzShowIcon [nzMessage]="error()"/><button nz-button (click)="refresh.emit()">Повторить</button>}
+  @else if(!ready()){<nz-spin nzSimple/>}
+  @else{<nz-alert nzType="warning" nzShowIcon nzMessage="Запись недоступна. Вернитесь к списку."/>}
+}@else if (entity(); as item) {
   <div class="head"><div><button nz-button nzType="link" (click)="back.emit()">← {{schema().title}}</button><h1>{{value(item,schema().profile.titleField)}}</h1></div><div class="actions">@for(a of actionsFor()(item);track a.id){<button nz-button [nzDanger]="a.danger??false" (click)="action.emit({row:item.id,action:a.id})">{{a.label}}</button>}</div></div>
   @if(error()){<nz-alert nzType="warning" nzShowIcon [nzMessage]="error()"/><button nz-button (click)="refresh.emit()">Повторить</button>}
   @if(busy()&&!ready()){<nz-spin nzSimple/>}
-  @if(ready()){
     <nz-tabset [nzSelectedIndex]="tabIndex()" (nzSelectedIndexChange)="selectedTab.set($event)">
       @for(tab of tabs();track tab.id){<nz-tab [nzTitle]="tab.label">
         @if(tab.id===activeTab()?.id){
@@ -32,7 +36,6 @@ import { fieldDefinition, filterEntities, formatField, type DirectorySchema, typ
         }
       </nz-tab>}
     </nz-tabset>
-  }
 }@else{
   <div class="head"><h1>{{schema().title}}</h1>@if(canCreate()){<button nz-button nzType="primary" (click)="create.emit()">{{definition().createLabel??'Создать'}}</button>}</div>
   <div class="toolbar">
@@ -50,6 +53,7 @@ export class SchemaRendererComponent {
     readonly definition = input.required<Definition>();
     readonly rows = input<readonly Entity[]>([]);
     readonly entity = input<Entity | null>(null);
+    readonly profile = input(false);
     readonly ready = input(false);
     readonly busy = input(false);
     readonly error = input('');
@@ -72,7 +76,19 @@ export class SchemaRendererComponent {
     readonly reverse = (n: number) => -n;
     readonly selectedTab = signal(0);
     private readonly entityId = computed(() => this.entity()?.id ?? null);
-    constructor() { effect(() => { this.entityId(); this.selectedTab.set(0); }); }
+    constructor() {
+        effect(() => { this.entityId(); this.selectedTab.set(0); });
+        effect(() => {
+            const schema = this.schema();
+            untracked(() => {
+                const next = normalizeDirectoryState(schema, this.query(), this.filterValues(), this.sort());
+                this.query.set(next.query);
+                this.filterValues.set(next.filters);
+                if (this.sort() !== next.sort) this.direction.set(1);
+                this.sort.set(next.sort);
+            });
+        });
+    }
     readonly tabs = computed(() => this.schema().profile.tabs.map(t => ({ ...t, blocks: t.blocks.filter(b => b.kind === 'fields' || this.relationAllowed()(b.relation ?? '')) })).filter(t => t.blocks.length));
     readonly tabIndex = computed(() => Math.min(this.selectedTab(), Math.max(0, this.tabs().length - 1)));
     readonly activeTab = computed(() => this.tabs()[this.tabIndex()]);

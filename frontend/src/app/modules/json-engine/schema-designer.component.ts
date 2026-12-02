@@ -56,6 +56,7 @@ export class SchemaDesignerComponent extends ManagementBase {
             } this.load(record);
     }
     reload(): void {
+        if (this.saving()) return;
         const current = this.records.rows().find(r => r.id === this.selected()?.id); if (current)
             this.load(current); this.records.reset(); this.confirmDiscard.set(false);
     }
@@ -64,6 +65,7 @@ export class SchemaDesignerComponent extends ManagementBase {
             return; const next = copy(d); this.draft.set(next); this.raw.set(JSON.stringify(next, null, 4)); this.rawError.set(false); this.formError.set('');
     }
     parse(value: string): void {
+        if (this.saving()) return;
         this.raw.set(value); try {
             const next = JSON.parse(value) as DirectorySchema;
             const r = this.selected();
@@ -139,10 +141,24 @@ export class SchemaDesignerComponent extends ManagementBase {
     setValues(values: string[], next: string[]): void { values.splice(0, values.length, ...next); this.touch(); }
     save(): void {
         const r = this.selected(), d = this.draft(); if (!r || !d || !this.valid() || this.conflict() || this.saving())
-            return; this.mutate(this.http.put<SchemaRecord>(`${url}/${r.id}`, { revision: r.revision, schema: d }), v => { const record = v as SchemaRecord; this.load(record); this.records.refreshEntity(record.id); }, 'Схема сохранена.');
+            return; {
+            const submitted = copy(d);
+            const raw = this.raw();
+            this.mutate(this.http.put<SchemaRecord>(`${url}/${r.id}`, { revision: r.revision, schema: submitted }), v => {
+                const record = v as SchemaRecord;
+                const latest = this.draft();
+                if (JSON.stringify(latest) === JSON.stringify(submitted) && this.raw() === raw) {
+                    this.load(record);
+                } else {
+                    this.selected.set(record);
+                    this.baseline.set(JSON.stringify(record.schema));
+                }
+                this.records.refreshEntity(record.id);
+            }, 'Схема сохранена.');
+        }
     }
     reset(): void {
-        const r = this.selected(); if (!r || this.saving())
+        const r = this.selected(); if (!r || this.saving() || this.conflict())
             return; this.confirmReset.set(false); this.mutate(this.http.post<SchemaRecord>(`${url}/${r.id}/reset`, { revision: r.revision }), v => { const record = v as SchemaRecord; this.load(record); this.records.refreshEntity(record.id); }, 'Исходная схема восстановлена.');
     }
     showPreview(): void {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchema,filterEntities,formatField,formForMode,draftText,draftList} from '../src/app/modules/json-engine/schema.ts';
+import {validateSchema,filterEntities,formatField,formForMode,draftText,draftList,normalizeDirectoryState} from '../src/app/modules/json-engine/schema.ts';
 const d={code:'organizations',fields:[{key:'name',type:'string',editable:true,required:true},{key:'isActive',type:'status'}],actions:[{key:'edit'}],relations:[{key:'administrators'}]};
 const schema=()=>({title:'Организации',columns:[{field:'name',label:'Имя',width:200,sortable:true}],search:['name'],filters:['isActive'],profile:{titleField:'name',tabs:[{id:'main',label:'Основное',blocks:[{kind:'fields',label:'Сведения',columns:2,fields:[{field:'name',label:'Имя'}]}]}]},form:[{field:'name',label:'Имя'}],actions:['edit']});
 test('schema validation rejects unknown fields, missing required fields, invalid layout and actions',()=>{assert.equal(validateSchema(schema(),d),true);for(const edit of [s=>s.columns[0].field='passwordHash',s=>s.form=[],s=>s.columns[0].width=0,s=>s.actions=['delete'],s=>s.filters=['name'],s=>s.search=null,s=>s.profile.tabs=[]]){const s=schema();edit(s);assert.equal(validateSchema(s,d),false)}});
@@ -37,4 +37,24 @@ test('role flags, numeric counts and readonly permission labels use generic proj
     assert.deepEqual(filterEntities(rows,s,'',{isSystem:'inactive'},'',1).map(r=>r.id),['b']);
     assert.equal(formatField(false,{type:'flag',falseLabel:'Пользовательская'}),'Пользовательская');
     assert.equal(formatField(['Просмотр','Создание'],{type:'textlist'}),'Просмотр\nСоздание');
+});
+
+
+test('removing search, filters and sortable columns does not retain hidden controls', () => {
+    const s = schema();
+    s.search = []; s.filters = []; s.columns[0].sortable = false;
+    const rows = [{id:'a', name:'Альфа', isActive:true}];
+    assert.deepEqual(filterEntities(rows,s,'missing',{isActive:'inactive'},'name',1),rows);
+    assert.deepEqual(normalizeDirectoryState(s,'missing',{isActive:'inactive'},'name'),{query:'',filters:{},sort:''});
+    const valid = schema();
+    assert.deepEqual(normalizeDirectoryState(valid,'Альфа',{isActive:'active',removed:'active'},'name'),{query:'Альфа',filters:{isActive:'active'},sort:'name'});
+});
+test('unknown JSON properties at every schema level are rejected before preview', () => {
+    for (const add of [
+        s=>s.url='/api/auth/me', s=>s.profile.script='x', s=>s.columns[0].script='x',
+        s=>s.profile.tabs[0].unknown=true, s=>s.profile.tabs[0].blocks[0].unknown=true,
+        s=>s.profile.tabs[0].blocks[0].fields[0].unknown=true, s=>s.form[0].unknown=true,
+    ]) { const s=schema(); add(s); assert.equal(validateSchema(s,d),false); }
+    const relation=schema(); relation.profile.tabs[0].blocks.push({kind:'relation',label:'Связь',fields:[],relation:'administrators',columns:0});
+    assert.equal(validateSchema(relation,d),true);
 });

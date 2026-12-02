@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
@@ -23,10 +23,10 @@ export class AccountsPageComponent extends ManagementBase {
     readonly canRead = computed(() => !!this.eid() && (this.system() ? this.has('enterprise.admin.manage') : this.has('user.read')));
     readonly schemas = this.list<SchemaRecord>(() => this.canRead() ? schemaSource(this.system() ? 'administrators' : 'users') : null);
     readonly usable = computed(() => { const r = this.schemas.rows()[0]; return r && validateSchema(r.schema, r.definition) ? r : null; });
-    readonly selected = signal<Account | null>(null);
+    readonly selected = signal<string | null>(null);
     readonly data = this.list<Account>(() => this.usable() && this.canRead() && !this.selected() ? ({ url: `${this.url()}/users`, events: this.system() ? ['enterprise.admin.changed'] : accountEvents, entityReads: true, order: 'login', enterpriseId: this.system() ? this.eid() ?? undefined : undefined }) : null);
-    readonly detail = this.list<Account>(() => { const u = this.selected(); return this.usable() && this.canRead() && u ? ({ url: `${this.url()}/users/${encodeURIComponent(u.id)}`, events: this.system() ? ['enterprise.admin.changed'] : accountEvents, single: true, eventId: u.id, enterpriseId: this.system() ? this.eid() ?? undefined : undefined }) : null; });
-    readonly current = computed(() => this.selected() ? this.detail.rows().find(u => u.id === this.selected()?.id) ?? this.selected() : null);
+    readonly detail = this.list<Account>(() => { const u = this.selected(); return this.usable() && this.canRead() && u ? ({ url: `${this.url()}/users/${encodeURIComponent(u)}`, events: this.system() ? ['enterprise.admin.changed'] : accountEvents, single: true, eventId: u, enterpriseId: this.system() ? this.eid() ?? undefined : undefined }) : null; });
+    readonly current = computed(() => this.selected() ? this.detail.rows().find(u => u.id === this.selected()) ?? null : null);
     readonly roles = this.list<Role>(() => this.usable() && this.eid() && !this.system() && this.has('role.read') ? ({ url: `${this.url()}/roles`, events: roleEvents, entityReads: true, order: 'name' }) : null);
     readonly editor = signal<Editor | null>(null);
     readonly draft = signal<Draft>({});
@@ -37,7 +37,7 @@ export class AccountsPageComponent extends ManagementBase {
     readonly entities = computed<Entity[]>(() => this.data.rows().map(u => this.project(u)));
     readonly entity = computed<Entity | null>(() => { const u = this.current(); return u ? this.project(u) : null; });
     readonly formFields = computed(() => { const r = this.usable(), e = this.editor(); return r && e && e.kind !== 'activity' ? formForMode(r.schema, r.definition, e.kind) : []; });
-    constructor() { super(); this.owner.onDestroy(() => this.draft.set({})); }
+    constructor() { super(); this.owner.onDestroy(() => this.draft.set({})); effect(() => { if (this.schemas.unavailable() || this.data.unavailable() || this.detail.unavailable()) { this.editor.set(null); this.draft.set({}); this.formError.set(''); } }); }
     project(u: Account): Entity { const role = this.roleMap().get(u.roleId); return { ...u, fullName: personName(u), roleName: this.system() ? 'Администратор' : role ? roleName(role) : '' }; }
     hasAction(action: string): boolean { return this.usable()?.schema.actions.includes(action) ?? false; }
     allowed(code: string): boolean { return this.system() ? this.has('enterprise.admin.manage') : this.has(code); }
@@ -48,14 +48,14 @@ export class AccountsPageComponent extends ManagementBase {
         const role = this.roleMap().get(u.roleId); return this.roles.ready() && !!role && this.canManageRole(role);
     }
     private readonly rowById = computed(() => new Map(this.data.rows().map(u => [u.id, u])));
-    private target(id: string): Account | undefined { return this.selected() ? (this.detail.ready() ? this.detail.rows().find(u => u.id === id) : undefined) : this.rowById().get(id); }
+    private target(id: string): Account | undefined { return this.selected() ? (this.detail.ready() ? this.detail.rows().find(u => u.id === id) : undefined) : (this.data.ready() && !this.data.error() ? this.rowById().get(id) : undefined); }
     readonly actionsFor = (item: Entity): RowAction[] => {        
 const u = this.target(item.id); const a: RowAction[] = []; if (!u || !this.canManage(u)) return a;
         if (this.hasAction('edit') && this.allowed('user.update')) a.push({ id: 'edit', label: 'Редактировать' });
         if (this.hasAction('password') && this.allowed('user.password.reset')) a.push({ id: 'password', label: 'Сбросить пароль' });
         if (this.hasAction('activity') && this.allowed('user.deactivate')) a.push({ id: 'activity', label: u.isActive ? 'Деактивировать' : 'Активировать', danger: u.isActive }); return a;    
 };
-    openProfile(id: string): void { const u = this.data.rows().find(v => v.id === id); if (u) this.selected.set(u); }
+    openProfile(id: string): void { const u = this.data.rows().find(v => v.id === id); if (u) this.selected.set(u.id); }
     refresh(): void { if (this.selected()) this.detail.reset(); else this.data.reset(); this.roles.reset(); }
     open(kind: Editor['kind'], target?: Account): void {
         this.formError.set(''); this.success.set('');
@@ -73,6 +73,10 @@ const target = this.target(event.row); if (!target || !this.canManage(target) ||
         const current = e.target ? this.target(e.target.id) : undefined;
         const permission = e.kind === 'edit' ? 'user.update' : e.kind === 'password' ? 'user.password.reset' : 'user.deactivate';
         if (e.kind === 'create' ? !this.canCreate() : (!current || !this.canManage(current) || !this.hasAction(e.kind) || !this.allowed(permission))) { this.formError.set('Действие сейчас недоступно. Обновите сведения и проверьте полномочия.'); return; }
+        if (e.kind === 'activity' && e.target && current?.isActive !== e.target.isActive) {
+            this.formError.set('Статус изменился. Закройте форму и проверьте актуальные сведения.');
+            return;
+        }
         const path = `${this.url()}/users`;
         const finish = (result: unknown) => { this.editor.set(null); this.draft.set({}); if (this.selected()) this.detail.reset(); else { const id = e.target?.id ?? changedId(result); if (id) this.data.refreshEntity(id); else this.data.reset(); } };
         if (e.kind === 'activity' && e.target) { this.mutate(this.http.patch(`${path}/${e.target.id}/activity`, { isActive: !e.target.isActive }), finish, e.target.isActive ? 'Учётная запись деактивирована.' : 'Учётная запись активирована.'); return; }

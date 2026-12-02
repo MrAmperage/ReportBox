@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, signal } from '@angular/core';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
@@ -18,10 +18,10 @@ export class RolesPageComponent extends ManagementBase {
     readonly url = () => `${tenantURL(this.eid() ?? '')}/roles`;
     readonly schemas = this.list<SchemaRecord>(() => this.eid() && this.has('role.read') ? schemaSource('roles') : null);
     readonly usable = computed(() => { const r = this.schemas.rows()[0]; return r && validateSchema(r.schema, r.definition) ? r : null; });
-    readonly selected = signal<Role | null>(null);
+    readonly selected = signal<string | null>(null);
     readonly data = this.list<Role>(() => this.usable() && this.eid() && this.has('role.read') && !this.selected() ? ({ url: this.url(), events: roleEvents, entityReads: true, order: 'name' }) : null);
-    readonly detail = this.list<Role>(() => { const r = this.selected(); return this.usable() && this.eid() && this.has('role.read') && r ? ({ url: `${this.url()}/${encodeURIComponent(r.id)}`, events: roleEvents, single: true, eventId: r.id }) : null; });
-    readonly current = computed(() => this.selected() ? this.detail.rows().find(r => r.id === this.selected()?.id) ?? this.selected() : null);
+    readonly detail = this.list<Role>(() => { const r = this.selected(); return this.usable() && this.eid() && this.has('role.read') && r ? ({ url: `${this.url()}/${encodeURIComponent(r)}`, events: roleEvents, single: true, eventId: r }) : null; });
+    readonly current = computed(() => this.selected() ? this.detail.rows().find(r => r.id === this.selected()) ?? null : null);
     readonly editor = signal<Editor | null>(null);
     readonly draft = signal<Draft>({});
     readonly permissions = this.list<Permission>(() => { const kind = this.editor()?.kind; return this.usable() && this.eid() && this.has('role.read') && this.has('role.permissions.manage') && (kind === 'create' || kind === 'edit') ? { url: `${tenantURL(this.eid()!)}/permissions`, events: roleEvents } : null; });
@@ -30,18 +30,19 @@ export class RolesPageComponent extends ManagementBase {
     readonly entity = computed<Entity | null>(() => { const r = this.current(); return r ? this.project(r) : null; });
     readonly canCreate = computed(() => this.hasAction('create') && this.has('role.create'));
     readonly formFields = computed(() => { const r = this.usable(), e = this.editor(); return r && e && e.kind !== 'delete' ? formForMode(r.schema, r.definition, e.kind, this.has('role.permissions.manage') ? [] : ['permissions']) : []; });
+    constructor() { super(); effect(() => { if (this.schemas.unavailable() || this.data.unavailable() || this.detail.unavailable()) { this.editor.set(null); this.draft.set({}); this.formError.set(''); } }); }
     project(r: Role): Entity { return { ...r, name: roleName(r), permissionCount: r.permissions.length, permissionNames: r.permissions.map(code => permissionName(code)) }; }
     hasAction(action: string): boolean { return this.usable()?.schema.actions.includes(action) ?? false; }
     canManage(r: Role): boolean { return r.kind === 'custom' && r.id !== this.principal()?.role.id && r.permissions.every(p => this.has(p)); }
     private readonly rowById = computed(() => new Map(this.data.rows().map(r => [r.id, r])));
-    private target(id: string): Role | undefined { return this.selected() ? (this.detail.ready() ? this.detail.rows().find(r => r.id === id) : undefined) : this.rowById().get(id); }
+    private target(id: string): Role | undefined { return this.selected() ? (this.detail.ready() ? this.detail.rows().find(r => r.id === id) : undefined) : (this.data.ready() && !this.data.error() ? this.rowById().get(id) : undefined); }
     readonly actionsFor = (item: Entity): RowAction[] => {        
 const r = this.target(item.id); const a: RowAction[] = []; if (r && this.canManage(r)) {
             if (this.hasAction('edit') && this.has('role.update') && this.has('role.permissions.manage')) a.push({ id: 'edit', label: 'Редактировать' });
             if (this.hasAction('delete') && this.has('role.delete')) a.push({ id: 'delete', label: 'Удалить', danger: true });        
 } return a;    
 };
-    openProfile(id: string): void { const r = this.data.rows().find(v => v.id === id); if (r) this.selected.set(r); }
+    openProfile(id: string): void { const r = this.data.rows().find(v => v.id === id); if (r) this.selected.set(r.id); }
     refresh(): void { if (this.selected()) this.detail.reset(); else this.data.reset(); }
     open(kind: Editor['kind'], target?: Role): void { this.formError.set(''); this.success.set(''); this.draft.set({ name: target?.name ?? '', description: target?.description ?? '', permissions: [...(target?.permissions ?? [])] }); this.editor.set({ kind, target }); }
     action(event: RecycleAction): void {        

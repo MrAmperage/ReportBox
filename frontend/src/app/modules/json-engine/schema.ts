@@ -95,14 +95,34 @@ export function formatField(value: unknown, field: FieldDefinition | undefined):
 }
 export function filterEntities(rows: readonly Entity[], schema: DirectorySchema, query: string, filters: Readonly<Record<string, string>>, sort: string, direction: number): Entity[] {
     const term = query.trim().toLocaleLowerCase('ru');
-    const result = rows.filter(row => (!term || schema.search.some(key => String(row[key] ?? '').toLocaleLowerCase('ru').includes(term))) && schema.filters.every(key => !filters[key] || filters[key] === 'all' || row[key] === (filters[key] === 'active')));
+    const result = rows.filter(row => (!term || !schema.search.length || schema.search.some(key => String(row[key] ?? '').toLocaleLowerCase('ru').includes(term))) && schema.filters.every(key => !filters[key] || filters[key] === 'all' || row[key] === (filters[key] === 'active')));
     if (schema.columns.some(c => c.field === sort && c.sortable))
         result.sort((a, b) => direction * ((typeof a[sort] === 'number' && typeof b[sort] === 'number' ? Number(a[sort]) - Number(b[sort]) : String(a[sort] ?? '').localeCompare(String(b[sort] ?? ''), 'ru', { numeric: true })) || a.id.localeCompare(b.id)));
     return result;
 }
+/** Retain only controls that are still present in the active schema. */
+export function normalizeDirectoryState(schema: DirectorySchema, query: string, filters: Readonly<Record<string, string>>, sort: string) {
+    return {
+        query: schema.search.length ? query : '',
+        filters: Object.fromEntries(Object.entries(filters).filter(([key, value]) => schema.filters.includes(key) && ['all', 'active', 'inactive'].includes(value))),
+        sort: schema.columns.some(column => column.field === sort && column.sortable) ? sort : '',
+    };
+}
+
+// Reject unknown properties before preview, matching the trusted JSON contract.
+function onlyKeys(value: unknown, allowed: readonly string[]): boolean {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));
+}
 // Check the editable subset before preview. The server independently validates all documents.
 export function validateSchema(s: DirectorySchema, d: Definition): boolean {
     try {
+        if (!onlyKeys(s, ['title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
+            !onlyKeys(s.profile, ['titleField', 'tabs']) ||
+            !Array.isArray(s.columns) || !s.columns.every(c => onlyKeys(c, ['field', 'label', 'width', 'sortable'])) ||
+            !Array.isArray(s.form) || !s.form.every(f => onlyKeys(f, ['field', 'label'])) ||
+            !Array.isArray(s.profile.tabs) || !s.profile.tabs.every(t => onlyKeys(t, ['id', 'label', 'blocks']) && Array.isArray(t.blocks) && t.blocks.every(b =>
+                onlyKeys(b, ['label', 'kind', 'columns', 'fields', 'relation']) && Array.isArray(b.fields) && b.fields.every(f => onlyKeys(f, ['field', 'label'])) &&
+                (b.relation === undefined || typeof b.relation === 'string') && (b.columns === undefined ? b.kind === 'relation' : Number.isInteger(b.columns))))) return false;
         const label = (v: unknown) => typeof v === 'string' && v.trim().length > 0 && Array.from(v).length <= 200 && !v.includes('\0');
         const field = (k: string) => fieldDefinition(d, k);
         const keys = (a: unknown, allowed: (k: string) => boolean) => Array.isArray(a) && a.every(k => typeof k === 'string' && allowed(k)) && new Set(a).size === a.length;
