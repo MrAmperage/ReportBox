@@ -1,6 +1,6 @@
 import type { AuthenticationPrincipal } from '../../services/authentication/authentication.types';
 import type { DataStoreSource } from '../../services/data-store/data-store';
-import type { Definition, Entity, Draft, FormMode, FormOptions } from './schema';
+import type { Definition, FieldDefinition, Entity, Draft, FormMode, FormOptions } from './schema';
 
 /** A registration is only a description and a factory. It never acquires a DataStore. */
 export interface JsonEngineSourceContext {
@@ -35,6 +35,7 @@ export interface JsonEngineSourceDefinition {
     /** A supporting lookup is not a directory offered by the constructor. */
     readonly lookupOnly?: boolean;
     readonly behavior?: JsonEngineSourceBehavior;
+    readonly metadata?: Definition;
 }
 export interface JsonEngineRequest {
     readonly method: JsonEngineAction['method'];
@@ -90,6 +91,10 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
             if (!keyPattern.test(relation.key) || relations.has(relation.key)) throw new Error(`Invalid dictionary relation: ${def.key}/${relation.key}`);
             relations.add(relation.key);
         }
+        if (def.metadata && (def.lookupOnly || def.metadata.code !== def.key || def.metadata.name !== def.name ||
+            new Set(def.metadata.fields.map(f=>f.key)).size !== def.metadata.fields.length ||
+            def.metadata.actions.some(a=>!def.actions.some(v=>v.key===a.key)) ||
+            def.metadata.relations.some(r=>!def.relations.some(v=>v.key===r.key && v.source===r.source)))) throw new Error(`Invalid source metadata: ${def.key}`);
         byKey.set(def.key, def);
     }
     for (const def of byKey.values()) for (const relation of def.relations) {
@@ -109,9 +114,10 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
     };
     return {
         get,
+        metadata: (key: string) => get(key)?.metadata,
         list: () => [...byKey.values()].filter(def => !def.lookupOnly),
         source,
-        /** The server supplies trusted field metadata for independent schema validation.
+        /** Trusted frontend field metadata is bound to the registered source.
          * Never accept a schema record for a different source or unknown action/relation. */
         matchesDefinition(key: string, metadata: Definition): boolean {
             const def = get(key);
@@ -305,27 +311,46 @@ const roleBehavior: JsonEngineSourceBehavior = {
     options: c => ({ permissions: (c.lookups['permissions']?.rows ?? []).map(p => ({ label: permissionName(text(p['code']), text(p['name'])), value: text(p['code']) })) }),
 };
 
+// Presentation metadata belongs to the client registration, never to stored JSON.
+const field = (key: string, label: string, type: FieldDefinition['type'], editable = false, required = false, maxLength = 0): FieldDefinition => ({ key, label, type, editable, required, maxLength });
+const dates = () => [field('createdAt', 'Дата создания', 'datetime'), field('updatedAt', 'Последнее изменение', 'datetime')];
+const actionLabels: Record<string, string> = {create:'Создать', edit:'Редактировать', activity:'Изменить активность', password:'Сбросить пароль', delete:'Удалить'};
+const metadata = (code: string, name: string, createLabel: string, fields: FieldDefinition[], actions: string[], relations: Definition['relations'] = []): Definition => ({code,name,createLabel,fields,actions:actions.map(key=>({key,label:actionLabels[key]})),relations});
+const organizationMetadata = metadata('organizations','Организации','Создать организацию',[
+    field('name','Наименование','string',true,true,200),field('description','Описание','textarea',true,false,2000),field('timezone','Часовой пояс','timezone',true,true),
+    {...field('isActive','Статус','status'),trueLabel:'Активна',falseLabel:'Неактивна'},...dates(),
+],['create','edit','activity'],[{key:'administrators',label:'Администраторы',source:'administrators'}]);
+function accountMetadata(admin: boolean): Definition {
+    const fields = [ {...field('login','Логин','string',true,true,100),hint:'Регистр букв имеет значение'},field('lastName','Фамилия','string',true,false,100),field('firstName','Имя','string',true,false,100),field('middleName','Отчество','string',true,false,100),field('fullName','ФИО','string'),field('roleName','Роль','string'),{...field('isActive','Статус','status'),trueLabel:'Активен',falseLabel:'Неактивен'},...dates() ];
+    if (!admin) fields.push(field('roleId','Роль','reference',true,true));
+    fields.push({...field('password','Новый пароль','password',true,true,1024),hint:'Не менее 4 символов. Рекомендуется длинный уникальный пароль.'},field('confirmation','Повторите пароль','password',true,true,1024));
+    return metadata(admin?'administrators':'users',admin?'Администраторы':'Пользователи',admin?'Создать администратора':'Создать пользователя',fields,['create','edit','activity','password']);
+}
+const roleMetadata = metadata('roles','Роли и полномочия','Создать роль',[
+    field('name','Наименование','string',true,true,100),field('description','Описание','textarea',true,false,2000),{...field('isSystem','Тип','flag'),trueLabel:'Встроенная',falseLabel:'Пользовательская'},field('permissionCount','Количество полномочий','number'),field('permissionNames','Полномочия','textlist'),...dates(),{...field('permissions','Полномочия','multiselect',true),keepInForm:true},
+],['create','edit','delete']);
+
 // Composition of application dictionary sources. No presentation schemas are declared here.
 export type JsonEngineSourceRegistry = ReturnType<typeof createJsonEngineSourceRegistry>;
 export const jsonEngineSources: JsonEngineSourceRegistry = createJsonEngineSourceRegistry([
     {
         key: 'organizations', name: 'Организации', scope: 'global', permission: 'enterprise.read', resource: organizationResource,
         events: ['enterprise.created', 'enterprise.updated', 'enterprise.activity.changed'], order: 'createdAt', entityReads: true,
-        actions: [create('enterprise.create'), edit('enterprise.update'), activity(organizationActivity)], behavior: organizationBehavior,
+        actions: [create('enterprise.create'), edit('enterprise.update'), activity(organizationActivity)], behavior: organizationBehavior, metadata: organizationMetadata,
         relations: [{ key: 'administrators', source: 'administrators', context: (parent, itemId) => ({ principal: parent.principal, organizationId: itemId }) }],
     },
     {
         key: 'administrators', name: 'Администраторы', scope: 'organization', permission: 'enterprise.admin.manage', resource: tenantResource('users'),
-        events: ['enterprise.admin.changed'], order: 'login', entityReads: true, actions: accountActions(true), relations: [], behavior: accountBehavior(true),
+        events: ['enterprise.admin.changed'], order: 'login', entityReads: true, actions: accountActions(true), relations: [], behavior: accountBehavior(true), metadata: accountMetadata(true),
     },
     {
         key: 'users', name: 'Пользователи', scope: 'enterprise', permission: 'user.read', resource: tenantResource('users'),
-        events: ['user.created', 'user.updated', 'user.activity.changed'], order: 'login', entityReads: true, actions: accountActions(false), relations: [], behavior: accountBehavior(false),
+        events: ['user.created', 'user.updated', 'user.activity.changed'], order: 'login', entityReads: true, actions: accountActions(false), relations: [], behavior: accountBehavior(false), metadata: accountMetadata(false),
     },
     {
         key: 'roles', name: 'Роли и полномочия', scope: 'enterprise', permission: 'role.read', resource: tenantResource('roles'),
         events: ['role.created', 'role.updated', 'role.deleted', 'auth.permissions.changed'], order: 'name', entityReads: true,
-        actions: [create('role.create'), edit('role.update', 'role.permissions.manage'), { key: 'delete', method: 'DELETE', target: 'item', permissions: ['role.delete'] }], relations: [], behavior: roleBehavior,
+        actions: [create('role.create'), edit('role.update', 'role.permissions.manage'), { key: 'delete', method: 'DELETE', target: 'item', permissions: ['role.delete'] }], relations: [], behavior: roleBehavior, metadata: roleMetadata,
     },
     {
         key: 'permissions', name: 'Доступные полномочия', scope: 'enterprise', permission: 'role.read', resource: tenantResource('permissions'),

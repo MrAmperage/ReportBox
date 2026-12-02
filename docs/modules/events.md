@@ -16,14 +16,14 @@
 | `enterprise.admin.changed` | System, `enterprise.admin.manage`, валидный UUID организации |
 | `user.created`, `user.updated`, `user.activity.changed` | Организация, `user.read` |
 | `role.created`, `role.updated`, `role.deleted`, `auth.permissions.changed` | Организация, `role.read` |
-| `jsonengine.schema.updated` | System, `jsonengine.manage` |
-| `jsonengine.schema.organizations.updated` | System, `enterprise.read` |
-| `jsonengine.schema.administrators.updated` | System, `enterprise.admin.manage` |
-| `jsonengine.schema.users.updated` | Все tenant-сессии с `user.read` |
-| `jsonengine.schema.roles.updated` | Все tenant-сессии с `role.read` |
+| `schema.changed` | System, `schema.manage` |
+| `schema.organizations.changed` | System, `enterprise.read` |
+| `schema.administrators.changed` | System, `enterprise.admin.manage` |
+| `schema.users.changed` | Все tenant-сессии с `user.read` |
+| `schema.roles.changed` | Все tenant-сессии с `role.read` |
 | `navigation.changed` | Все действующие System и tenant-сессии, только пустой scope |
 
-Схемы общие, не привязаны к организации; schema-specific событие с пустым scope не раскрывает данные организации. Изменения имени, JSON, создание и удаление схемы сигнализируются UUID схемы. Новый источник требует явной политики событий. `navigation.changed` содержит только фиксированный UUID конфигурации `00000000-0000-0000-0000-000000000001` независимо от payload; получатель перечитывает доступное ему меню через REST. Конфигурация и полномочия не передаются в этом событии. Схемы и пункты меню описаны в [JsonEngine](json-engine.md) и [Workspace](workspace.md).
+Схемы общие, не привязаны к организации; schema-specific событие с пустым scope не раскрывает данные организации. Изменения имени, JSON, создание и удаление схемы сигнализируются UUID схемы. Новый источник требует явной политики событий. `navigation.changed` содержит только фиксированный UUID конфигурации `00000000-0000-0000-0000-000000000001` независимо от payload; получатель перечитывает доступное ему меню через REST. Конфигурация и полномочия не передаются в этом событии. Схемы и пункты меню описаны в [Schemas](schemas.md) и [Workspace](workspace.md).
 
 ## SSE endpoint
 

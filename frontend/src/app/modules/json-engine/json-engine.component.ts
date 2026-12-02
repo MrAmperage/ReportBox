@@ -7,7 +7,7 @@ import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from '../management/management-base';
 import { SchemaRendererComponent } from './schema-renderer.component';
 import { DictionaryFormComponent } from './dictionary-form.component';
-import { formForMode, validateSchema, type Draft, type Entity, type SchemaRecord } from './schema';
+import { formForMode, attachDefinition, type Draft, type Entity, type StoredSchemaRecord } from './schema';
 import { schemaSourceById } from './schema-source';
 import { jsonEngineSources, type JsonEngineBehaviorContext, type JsonEngineLookup } from './json-engine-sources';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
@@ -32,15 +32,16 @@ export class JsonEngineComponent extends ManagementBase {
     private readonly schemaRequest = computed(() => {
         return this.principal() ? schemaSourceById(this.schemaId()) : null;
     });
-    readonly schemas = this.list<SchemaRecord>(() => this.schemaRequest());
-    private readonly sourceKey = computed(() => this.schemas.rows()[0]?.schema.source ?? '');
+    readonly schemas = this.list<StoredSchemaRecord>(() => this.schemaRequest());
+    private readonly record = computed(() => { const r = this.schemas.rows()[0]; return r ? attachDefinition(r, jsonEngineSources.metadata) : null; });
+    private readonly sourceKey = computed(() => this.record()?.schema.source ?? '');
     private readonly definition = computed(() => jsonEngineSources.get(this.sourceKey()));
     private readonly behavior = computed(() => this.definition()?.behavior);
     private readonly context = computed(() => this.sourceContext(this.organizationId()));
     readonly definitionAvailable = computed(() => !!this.schemaRequest() && (!this.schemas.ready() || !!this.engineSource(this.sourceKey(), undefined, this.organizationId())));
     readonly usable = computed(() => {
-        const r = this.schemas.rows()[0];
-        return r && r.id === this.schemaId().toLowerCase() && (!this.expectedSource() || r.schema.source === this.expectedSource()) && this.engineSource(this.sourceKey(), undefined, this.organizationId()) && this.behavior() && jsonEngineSources.matchesDefinition(this.sourceKey(), r.definition) && validateSchema(r.schema, r.definition) ? r : null;
+        const r = this.record();
+        return r && r.id === this.schemaId().toLowerCase() && (!this.expectedSource() || r.schema.source === this.expectedSource()) && this.engineSource(this.sourceKey(), undefined, this.organizationId()) && this.behavior() ? r : null;
     });
     readonly data = this.list<Entity>(() => this.usable() && !this.selected() ? this.engineSource(this.sourceKey(), undefined, this.organizationId()) : null);
     readonly detail = this.list<Entity>(() => { const id = this.selected(); return this.usable() && id ? this.engineSource(this.sourceKey(), id, this.organizationId()) : null; });

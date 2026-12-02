@@ -4,7 +4,6 @@
  <aside><h3>Схемы</h3>
  <div class="field"><label>Источник новой схемы</label><nz-select [ngModel]="newSource()" (ngModelChange)="newSource.set($event)" nzPlaceHolder="Выберите источник">@for(source of sources();track source.code){<nz-option [nzValue]="source.code" [nzLabel]="source.name"/>}</nz-select></div>
  <button nz-button nzBlock nzType="primary" [disabled]="!newSource() || dirty() || saving()" (click)="beginCreate()">Создать схему</button>
- @if(catalog.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="catalog.error()"/><button nz-button (click)="catalog.retry()">Повторить</button>}
 <input nz-input placeholder="Поиск схем" aria-label="Поиск схем" [ngModel]="lookup()" (ngModelChange)="lookup.set($event)"/>
  @for(r of visible();track r.id){<button class="schema-link" [class.active]="selected()?.id===r.id" (click)="select(r)">{{r.name}}<small>{{r.definition.name}}</small></button>}@if(records.busy()){<nz-spin nzSimple/>}</aside>
  <main>@if(selected();as r){@if(draft();as d){

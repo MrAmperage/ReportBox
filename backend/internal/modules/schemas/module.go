@@ -1,10 +1,15 @@
-package jsonengine
+package schemas
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
@@ -13,31 +18,20 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/fx"
 	"gorm.io/gorm"
-	"log/slog"
-	"mime"
-	"net/http"
-	"sort"
-	"strings"
-	"time"
 )
 
-const manage = "jsonengine.manage"
-const eventName = "jsonengine.schema.updated"
+const manage = "schema.manage"
+const eventName = "schema.changed"
 
 type Record struct {
-	ID        uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
-	Name      string    `gorm:"type:varchar(200);not null;default:''" json:"name"`
-	Schema    Schema    `gorm:"type:jsonb;serializer:json;not null" json:"schema"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID        uuid.UUID       `gorm:"type:uuid;primaryKey" json:"id"`
+	Name      string          `gorm:"type:varchar(200);not null" json:"name"`
+	Schema    json.RawMessage `gorm:"type:jsonb;serializer:json;not null" json:"schema"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
-func (Record) TableName() string { return "json_engine_schemas" }
-
-type View struct {
-	Record
-	Definition Definition `json:"definition"`
-}
+func (Record) TableName() string { return "schemas" }
 
 // External owners check references using the actor transaction. They must not call back into authentication.
 type ReferenceChecker interface {
@@ -47,57 +41,45 @@ type service struct {
 	auth     *authentication.Service
 	bus      *events.Bus
 	log      *slog.Logger
-	defs     map[string]Definition
 	checkers []ReferenceChecker
 }
 type params struct {
 	fx.In
-	Lifecycle   fx.Lifecycle
-	DB          *database.Database
-	Auth        *authentication.Service
-	Bus         *events.Bus
-	Log         *slog.Logger
-	Definitions []Definition       `group:"jsonengine_definitions"`
-	Checkers    []ReferenceChecker `group:"jsonengine_references"`
+	Lifecycle fx.Lifecycle
+	DB        *database.Database
+	Auth      *authentication.Service
+	Bus       *events.Bus
+	Log       *slog.Logger
+	Checkers  []ReferenceChecker `group:"schema_references"`
 }
 
 func newService(p params) (*service, error) {
-	s := &service{auth: p.Auth, bus: p.Bus, log: p.Log, defs: map[string]Definition{}, checkers: p.Checkers}
-	for _, d := range p.Definitions {
-		if d.Code == "" || d.Permission == "" || !textOK(d.Name) {
-			return nil, fmt.Errorf("invalid JsonEngine source %q", d.Code)
-		}
-		if _, ok := s.defs[d.Code]; ok {
-			return nil, fmt.Errorf("duplicate JsonEngine source %q", d.Code)
-		}
-		s.defs[d.Code] = d
-	}
+	s := &service{auth: p.Auth, bus: p.Bus, log: p.Log, checkers: p.Checkers}
 	p.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error { return p.DB.ORM.WithContext(ctx).Transaction(s.convertLegacy) }})
 	return s, nil
 }
 func definitions() []authentication.Definition {
-	return []authentication.Definition{{Code: manage, Name: "Управление схемами справочников", Global: true, DefaultSystem: true}}
+	return []authentication.Definition{{Code: manage, Name: "Управление схемами", Global: true, DefaultSystem: true}}
 }
 func models() []database.Model            { return []database.Model{{Value: &Record{}}} }
 func routes(s *service) httpserver.Routes { return httpserver.Routes{Register: s.register} }
 
-var Module = fx.Module("jsonengine", fx.Provide(newService), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
+var Module = fx.Module("schemas", fx.Provide(newService), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
 
 func system(p authentication.Principal) bool {
 	return p.Role.Kind == "system" && p.User.EnterpriseID == nil
 }
-func canReadDefinition(p authentication.Principal, d Definition) bool {
+func canReadSource(p authentication.Principal, d sourcePolicy) bool {
 	return d.allowsRead(system(p), p.Role.Kind != "system" && p.User.EnterpriseID != nil, p.Has(manage), p.Has(d.Permission))
 }
 func (s *service) register(r chi.Router) {
-	r.Route("/api/json-engine", func(r chi.Router) {
+	r.Group(func(r chi.Router) {
 		r.Use(s.auth.CSRF)
-		r.Get("/sources", s.sources)
-		r.Get("/schemas", s.list)
-		r.Post("/schemas", s.create)
-		r.Get("/schemas/{id}", s.get)
-		r.Put("/schemas/{id}", s.save)
-		r.Delete("/schemas/{id}", s.remove)
+		r.Get("/api/schemas", s.list)
+		r.Post("/api/schemas", s.create)
+		r.Get("/api/schemas/{id}", s.get)
+		r.Put("/api/schemas/{id}", s.save)
+		r.Delete("/api/schemas/{id}", s.remove)
 	})
 }
 func respond(w http.ResponseWriter, status int, v any) {
@@ -127,36 +109,18 @@ func reply(w http.ResponseWriter, v any, err error) {
 	}
 	respond(w, status, map[string]string{"error": code})
 }
-func (s *service) view(r Record, p authentication.Principal) (View, error) {
-	d, ok := s.defs[r.Schema.Source]
-	if !ok {
-		return View{}, gorm.ErrRecordNotFound
+func (s *service) view(r Record, p authentication.Principal) (Record, error) {
+	info, err := inspect(r.Schema)
+	if err != nil {
+		return Record{}, err
 	}
-	if !canReadDefinition(p, d) {
-		return View{}, authentication.ErrForbidden
+	if !canReadSource(p, sources[info.Source]) {
+		return Record{}, authentication.ErrForbidden
 	}
-	return View{Record: r, Definition: d}, nil
-}
-func (s *service) sources(w http.ResponseWriter, r *http.Request) {
-	type sourceView struct {
-		ID string `json:"id"`
-		Definition
-	}
-	out := []sourceView{}
-	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
-		if !system(p) || !p.Has(manage) {
-			return authentication.ErrForbidden
-		}
-		for _, d := range s.defs {
-			out = append(out, sourceView{ID: d.Code, Definition: d})
-		}
-		sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
-		return nil
-	})
-	reply(w, out, err)
+	return r, nil
 }
 func (s *service) list(w http.ResponseWriter, r *http.Request) {
-	out := []View{}
+	out := []Record{}
 	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
 		if !system(p) || !p.Has(manage) {
 			return authentication.ErrForbidden
@@ -187,7 +151,7 @@ func (s *service) get(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, err)
 		return
 	}
-	var out View
+	var out Record
 	err = s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
 		var record Record
 		if e := tx.First(&record, "id = ?", id).Error; e != nil {
@@ -201,8 +165,8 @@ func (s *service) get(w http.ResponseWriter, r *http.Request) {
 }
 
 type update struct {
-	Name   string `json:"name"`
-	Schema Schema `json:"schema"`
+	Name   string          `json:"name"`
+	Schema json.RawMessage `json:"schema"`
 }
 
 func body(w http.ResponseWriter, r *http.Request, v any) error {
@@ -231,13 +195,13 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	var out View
+	var out Record
 	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
 		if !system(p) || !p.Has(manage) {
 			return authentication.ErrForbidden
 		}
-		d, ok := s.defs[req.Schema.Source]
-		if !ok || !textOK(req.Name) || d.Validate(req.Schema) != nil {
+		info, parseErr := inspect(req.Schema)
+		if parseErr != nil || !textOK(req.Name) {
 			return authentication.ErrInvalid
 		}
 		record := Record{ID: id}
@@ -245,11 +209,12 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 			if err := tx.First(&record, "id = ?", id).Error; err != nil {
 				return err
 			}
-			if record.Schema.Source != req.Schema.Source {
+			old, e := inspect(record.Schema)
+			if e != nil || old.Source != info.Source {
 				return authentication.ErrInvalid
 			}
 		}
-		if err := s.validateLinks(tx, id, req.Schema); err != nil {
+		if err := s.validateLinks(tx, id, info); err != nil {
 			return err
 		}
 		record.Name = req.Name
@@ -267,20 +232,21 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 				return gorm.ErrRecordNotFound
 			}
 		}
-		out = View{Record: record, Definition: d}
+		out = record
 		return nil
 	})
 	if err == nil {
-		s.publish(id, out.Schema.Source)
+		info, _ := inspect(out.Schema)
+		s.publish(id, info.Source)
 	}
 	reply(w, out, err)
 }
 func (s *service) publish(id uuid.UUID, source string) {
-	for _, name := range []string{eventName, "jsonengine.schema." + source + ".updated"} {
+	for _, name := range []string{eventName, "schema." + source + ".changed"} {
 		if e := s.bus.Publish(name, events.Scope{}, struct {
 			ID uuid.UUID `json:"id"`
 		}{id}); e != nil {
-			s.log.Warn("JsonEngine event failed", "error", e)
+			s.log.Warn("Schema event failed", "error", e)
 		}
 	}
 }
@@ -303,13 +269,16 @@ func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		for _, other := range all {
-			if other.ID != id {
-				for _, tab := range other.Schema.Profile.Tabs {
-					for _, b := range tab.Blocks {
-						if b.SchemaID != nil && *b.SchemaID == id {
-							return authentication.ErrConflict
-						}
-					}
+			if other.ID == id {
+				continue
+			}
+			info, e := inspect(other.Schema)
+			if e != nil {
+				return e
+			}
+			for _, ref := range info.References {
+				if ref == id {
+					return authentication.ErrConflict
 				}
 			}
 		}
@@ -325,52 +294,51 @@ func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 		return tx.Delete(&rec).Error
 	})
 	if err == nil {
-		s.publish(id, rec.Schema.Source)
+		info, _ := inspect(rec.Schema)
+		s.publish(id, info.Source)
 	}
 	reply(w, map[string]uuid.UUID{"id": id}, err)
 }
 
-// Related schemas must point to a registered relation target, not arbitrary resources.
-func (s *service) validateLinks(tx *gorm.DB, id uuid.UUID, doc Schema) error {
+// The reserved schemaId property creates a reference in any document object.
+// Check existence, compatible access scope and cycles; never interpret presentation fields.
+func (s *service) validateLinks(tx *gorm.DB, id uuid.UUID, doc documentInfo) error {
 	path := map[uuid.UUID]bool{id: true}
-	var walk func(Schema, int) error
-	walk = func(current Schema, depth int) error {
+	checked := map[uuid.UUID]int{}
+	visits := 0
+	var walk func(documentInfo, int) error
+	walk = func(current documentInfo, depth int) error {
 		if depth > 8 {
 			return authentication.ErrInvalid
 		}
-		for _, tab := range current.Profile.Tabs {
-			for _, b := range tab.Blocks {
-				if b.Kind != "relation" {
-					continue
-				}
-				if b.SchemaID == nil || path[*b.SchemaID] {
-					return authentication.ErrInvalid
-				}
-				var child Record
-				if err := tx.First(&child, "id = ?", *b.SchemaID).Error; err != nil {
-					if errors.Is(err, gorm.ErrRecordNotFound) {
-						return authentication.ErrInvalid
-					}
-					return err
-				}
-				target := ""
-				if definition, ok := s.defs[current.Source]; ok {
-					for _, relation := range definition.Relations {
-						if relation.Key == b.Relation {
-							target = relation.Source
-							break
-						}
-					}
-				}
-				if target == "" || child.Schema.Source != target {
-					return authentication.ErrInvalid
-				}
-				path[child.ID] = true
-				if err := walk(child.Schema, depth+1); err != nil {
-					return err
-				}
-				delete(path, child.ID)
+		for _, ref := range current.References {
+			if path[ref] {
+				return authentication.ErrInvalid
 			}
+			if d, ok := checked[ref]; ok && d >= depth {
+				continue
+			}
+			visits++
+			if visits > 256 {
+				return authentication.ErrInvalid
+			}
+			var child Record
+			if err := tx.First(&child, "id = ?", ref).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return authentication.ErrInvalid
+				}
+				return err
+			}
+			info, err := inspect(child.Schema)
+			if err != nil || sources[info.Source].Global != sources[current.Source].Global {
+				return authentication.ErrInvalid
+			}
+			path[ref] = true
+			if err = walk(info, depth+1); err != nil {
+				return err
+			}
+			delete(path, ref)
+			checked[ref] = depth
 		}
 		return nil
 	}

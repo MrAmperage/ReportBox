@@ -8,7 +8,7 @@ import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from '../modules/management/management-base';
 import { jsonEngineSources } from '../modules/json-engine/json-engine-sources';
-import type { SchemaRecord } from '../modules/json-engine/schema';
+import { attachDefinition, type SchemaRecord, type StoredSchemaRecord } from '../modules/json-engine/schema';
 import { permissionName } from '../modules/management/management.types';
 import { componentRegistry } from './component.registry';
 import { menuIcons, validMenu, type MenuPermission, type NavigationItem, type NavigationItemType, type SchemaMenuTarget } from './menu';
@@ -16,21 +16,22 @@ import type { NavigationScope } from './navigation';
 
 const configURL='/api/navigation/config';
 const labels:Readonly<Record<string,string>>={
-    'enterprise.read':'Просмотр организаций','enterprise.create':'Создание организаций','enterprise.update':'Редактирование организаций','enterprise.activate':'Активация организаций','enterprise.deactivate':'Деактивация организаций','enterprise.admin.manage':'Управление администраторами организаций','jsonengine.manage':'Управление схемами справочников','navigation.manage':'Управление меню',
+    'enterprise.read':'Просмотр организаций','enterprise.create':'Создание организаций','enterprise.update':'Редактирование организаций','enterprise.activate':'Активация организаций','enterprise.deactivate':'Деактивация организаций','enterprise.admin.manage':'Управление администраторами организаций','schema.manage':'Управление схемами справочников','navigation.manage':'Управление меню',
 };
 @Component({standalone:true,selector:'app-navigation-editor',changeDetection:ChangeDetectionStrategy.OnPush,
     imports:[FormsModule,NzButtonModule,NzInputModule,NzSelectModule,NzAlertModule,NzModalModule,NzSpinModule],
     templateUrl:'./navigation-editor.component.html',styleUrl:'./navigation-editor.component.css'})
 export class NavigationEditorComponent extends ManagementBase {
     readonly config=this.list<NavigationItem>(()=>this.has('navigation.manage')?{url:configURL,events:['navigation.changed']}:null);
-    readonly schemas=this.list<SchemaRecord>(()=>this.has('navigation.manage')&&this.has('jsonengine.manage')?{url:'/api/json-engine/schemas',events:['jsonengine.schema.updated'],entityReads:true}:null);
+    readonly schemas=this.list<StoredSchemaRecord>(()=>this.has('navigation.manage')&&this.has('schema.manage')?{url:'/api/schemas',events:['schema.changed'],entityReads:true}:null);
     readonly catalog=this.list<MenuPermission>(()=>this.has('navigation.manage')?{url:'/api/navigation/permissions',events:[]}:null);
     readonly draft=signal<NavigationItem[]>([]);
     readonly baseline=signal('[]');
     readonly selectedId=signal<string|null>(null);
     readonly selected=computed(()=>this.draft().find(i=>i.id===this.selectedId())??null);
     readonly dirty=computed(()=>JSON.stringify(this.draft())!==this.baseline());
-    readonly targets=computed<SchemaMenuTarget[]>(()=>this.schemas.rows().flatMap(r=>{const d=jsonEngineSources.get(r.schema.source);return d&&d.scope!=='organization'&&!d.lookupOnly?[{id:r.id,scope:d.scope,permission:d.permission}]:[];}));
+    readonly schemaRecords=computed(()=>this.schemas.rows().flatMap(r=>{const view=attachDefinition(r,jsonEngineSources.metadata);return view?[view]:[];}));
+    readonly targets=computed<SchemaMenuTarget[]>(()=>this.schemaRecords().flatMap(r=>{const d=jsonEngineSources.get(r.schema.source);return d&&d.scope!=='organization'&&!d.lookupOnly?[{id:r.id,scope:d.scope,permission:d.permission}]:[];}));
     readonly valid=computed(()=>this.config.ready()&&!this.config.error()&&this.schemas.ready()&&!this.schemas.error()&&this.catalog.ready()&&!this.catalog.error()&&validMenu(this.draft(),componentRegistry,this.targets(),this.catalog.rows()));
     readonly confirmDelete=signal(false);
     readonly icons=menuIcons;
@@ -39,7 +40,7 @@ export class NavigationEditorComponent extends ManagementBase {
     private load(rows:readonly NavigationItem[]):void{const draft=structuredClone([...rows]);this.draft.set(draft);this.baseline.set(JSON.stringify(draft));if(!draft.some(i=>i.id===this.selectedId()))this.selectedId.set(draft[0]?.id??null);}
     titleFor(type:NavigationItemType):string{return type==='group'?'Группа':type==='schema'?'Справочник':'Компонент';}
     permissionLabel(p:MenuPermission):string{return labels[p.id]??permissionName(p.id,p.name);}
-    availableSchemas(scope:NavigationScope):readonly SchemaRecord[]{const ids=new Set(this.targets().filter(t=>t.scope===scope).map(t=>t.id));return this.schemas.rows().filter(r=>ids.has(r.id));}
+    availableSchemas(scope:NavigationScope):readonly SchemaRecord[]{const ids=new Set(this.targets().filter(t=>t.scope===scope).map(t=>t.id));return this.schemaRecords().filter(r=>ids.has(r.id));}
     availableComponents(scope:NavigationScope){return componentRegistry.list().filter(c=>c.scope===scope);}
     availablePermissions(scope:NavigationScope):readonly MenuPermission[]{return this.catalog.rows().filter(p=>p.global===(scope==='global'));}
     private descendants(id:string):Set<string>{const result=new Set([id]);let changed=true;while(changed){changed=false;for(const item of this.draft())if(item.parentId&&result.has(item.parentId)&&!result.has(item.id)){result.add(item.id);changed=true;}}return result;}

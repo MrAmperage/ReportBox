@@ -59,13 +59,17 @@ export interface DictionarySchema {
     form: DisplayField[];
     actions: string[];
 }
-export interface SchemaRecord {
+export interface StoredSchemaRecord {
     id: string;
     name: string;
     createdAt: string;
     updatedAt: string;
+    schema: unknown;
+}
+export interface SchemaRecord extends StoredSchemaRecord {
     schema: DictionarySchema;
     definition: Definition;
+    invalidDocument?: unknown;
 }
 export type Entity = {
     id: string;
@@ -119,7 +123,7 @@ export function normalizeDictionaryState(schema: DictionarySchema, query: string
 function onlyKeys(value: unknown, allowed: readonly string[]): boolean {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));
 }
-// Check the editable subset before preview. The server independently validates all documents.
+// Validate presentation data on the client before any rendering or data access.
 export function validateSchema(s: DictionarySchema, d: Definition): boolean {
     try {
         if (!onlyKeys(s, ['type', 'source', 'title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
@@ -142,4 +146,16 @@ export function validateSchema(s: DictionarySchema, d: Definition): boolean {
     catch {
         return false;
     }
+}
+
+/** Attach only trusted local metadata. Unknown source or malformed JSON never enters the renderer. */
+export function attachDefinition(record: StoredSchemaRecord, lookup: (key: string) => Definition | undefined, repair = false): SchemaRecord | null {
+    const raw = record.schema;
+    if (!raw || typeof raw !== 'object' || !('source' in raw) || typeof raw.source !== 'string') return null;
+    const definition = lookup(raw.source);
+    if (!definition) return null;
+    if (validateSchema(raw as DictionarySchema, definition)) return {...record,schema:raw as DictionarySchema,definition};
+    if (!repair) return null;
+    // Preserve the original raw text for repair; never execute it as a presentation.
+    return {...record,definition,invalidDocument:raw,schema:{type:'dictionary',source:definition.code,title:'',columns:[],search:[],filters:[],profile:{titleField:'',tabs:[]},form:[],actions:[]}};
 }

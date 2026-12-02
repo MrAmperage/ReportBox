@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
-	"github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine"
+	schemastore "github.com/MrAmperage/ReportBox/backend/internal/modules/schemas"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
@@ -33,7 +33,7 @@ func (Record) TableName() string { return "workspace_navigation" }
 
 type service struct {
 	auth    *authentication.Service
-	schemas *jsonengine.NavigationSchemas
+	schemas *schemastore.NavigationSchemas
 	bus     *events.Bus
 	log     *slog.Logger
 }
@@ -42,7 +42,7 @@ type params struct {
 	Lifecycle fx.Lifecycle
 	DB        *database.Database
 	Auth      *authentication.Service
-	Schemas   *jsonengine.NavigationSchemas
+	Schemas   *schemastore.NavigationSchemas
 	Bus       *events.Bus
 	Log       *slog.Logger
 }
@@ -54,6 +54,25 @@ func newService(p params) *service {
 			var r Record
 			err := tx.First(&r, "id = ?", configID).Error
 			if err == nil {
+				changed := false
+				for i := range r.Items {
+					grants := []string{}
+					seen := map[string]bool{}
+					for _, p := range r.Items[i].Permissions {
+						if p == "jsonengine.manage" {
+							p = "schema.manage"
+							changed = true
+						}
+						if !seen[p] {
+							grants = append(grants, p)
+							seen[p] = true
+						}
+					}
+					r.Items[i].Permissions = grants
+				}
+				if changed {
+					return tx.Model(&r).Select("Items", "UpdatedAt").Updates(&r).Error
+				}
 				return nil
 			}
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -78,7 +97,7 @@ func definitions() []authentication.Definition {
 func models() []database.Model            { return []database.Model{{Value: &Record{}}} }
 func routes(s *service) httpserver.Routes { return httpserver.Routes{Register: s.register} }
 
-var Module = fx.Module("navigation", fx.Provide(newService), fx.Provide(fx.Annotate(referenceChecker, fx.ResultTags(`group:"jsonengine_references"`))), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
+var Module = fx.Module("navigation", fx.Provide(newService), fx.Provide(fx.Annotate(referenceChecker, fx.ResultTags(`group:"schema_references"`))), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
 
 func (s *service) register(r chi.Router) {
 	r.Route("/api/navigation", func(r chi.Router) {
@@ -206,7 +225,7 @@ func (s *service) save(w http.ResponseWriter, r *http.Request) {
 // Independent checker avoids a service dependency cycle and preserves table ownership.
 type schemaReferences struct{}
 
-func referenceChecker() jsonengine.ReferenceChecker { return schemaReferences{} }
+func referenceChecker() schemastore.ReferenceChecker { return schemaReferences{} }
 func (schemaReferences) UsesSchema(tx *gorm.DB, id uuid.UUID) (bool, error) {
 	var record Record
 	if err := tx.First(&record, "id = ?", configID).Error; err != nil {

@@ -12,25 +12,26 @@ import { NzSpinModule } from 'ng-zorro-antd/spin';
 import { ManagementBase } from '../management/management-base';
 import { jsonEngineSources } from './json-engine-sources';
 import { SchemaPreviewComponent } from './schema-preview.component';
-import { displayable, validateSchema, type Block, type Column, type Definition, type DictionarySchema, type DisplayField, type SchemaRecord, type Tab } from './schema';
-const url = '/api/json-engine/schemas';
+import { displayable, validateSchema, attachDefinition, type Block, type Column, type DictionarySchema, type DisplayField, type SchemaRecord, type StoredSchemaRecord, type Tab } from './schema';
+const url = '/api/schemas';
 const copy = <T>(v: T): T => structuredClone(v);
 @Component({ selector: 'app-schema-designer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, imports: [NgTemplateOutlet, FormsModule, NzButtonModule, NzInputModule, NzSelectModule, NzSwitchModule, NzTabsModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaPreviewComponent], templateUrl: './schema-designer.component.html', styleUrl: './schema-designer.component.css' })
 export class SchemaDesignerComponent extends ManagementBase {
-    readonly records = this.list<SchemaRecord>(() => this.has('jsonengine.manage') ? { url, events: ['jsonengine.schema.updated'], entityReads: true } : null);
-    readonly catalog = this.list<Definition & {id: string}>(() => this.has('jsonengine.manage') ? { url: '/api/json-engine/sources', events: [] } : null);
-    readonly sources = computed(() => this.catalog.rows().filter(d => jsonEngineSources.matchesDefinition(d.code, d)));
+    readonly records = this.list<StoredSchemaRecord>(() => this.has('schema.manage') ? { url, events: ['schema.changed'], entityReads: true } : null);
+    readonly sources = computed(() => jsonEngineSources.list().flatMap(d => d.metadata ? [d.metadata] : []));
+    readonly schemaRecords = computed(() => this.records.rows().flatMap(r => {const view = attachDefinition(r,jsonEngineSources.metadata,true);return view ? [view] : [];}));
     readonly newSource = signal('');
     readonly nameDraft = signal('');
     readonly selected = signal<SchemaRecord | null>(null);
     readonly draft = signal<DictionarySchema | null>(null);
     readonly baseline = signal('');
+    readonly baselineRaw = signal('');
     readonly raw = signal('');
     readonly rawError = signal(false);
-    readonly dirty = computed(() => !!this.selected() && (this.rawError() || JSON.stringify([this.nameDraft(), this.draft()]) !== this.baseline()));
+    readonly dirty = computed(() => !!this.selected() && (this.rawError() && this.raw() !== this.baselineRaw() || JSON.stringify([this.nameDraft(), this.draft()]) !== this.baseline()));
     readonly valid = computed(() => { const r = this.selected(), d = this.draft(); return !!r && !!d && !!this.nameDraft().trim() && Array.from(this.nameDraft().trim()).length <= 200 && !this.nameDraft().includes('\0') && !this.rawError() && validateSchema(d, r.definition) && d.profile.tabs.every(t => t.blocks.every(b => b.kind !== 'relation' || this.relatedSchemas(b.relation).some(v => v.id === b.schemaId))); });
     readonly lookup = signal('');
-    readonly visible = computed(() => this.records.rows().filter(r => `${r.name} ${r.schema.title}`.toLocaleLowerCase('ru').includes(this.lookup().toLocaleLowerCase('ru'))));
+    readonly visible = computed(() => this.schemaRecords().filter(r => `${r.name} ${r.schema.title}`.toLocaleLowerCase('ru').includes(this.lookup().toLocaleLowerCase('ru'))));
     readonly profileTab = signal(0);
     readonly activeTab = computed<Tab | undefined>(() => this.draft()?.profile.tabs[this.profileTab()] ?? this.draft()?.profile.tabs[0]);
     readonly canDisplay = displayable;
@@ -40,7 +41,7 @@ export class SchemaDesignerComponent extends ManagementBase {
     readonly confirmDiscard = signal(false);
     constructor() {
         super(); effect(() => {
-            const rows = this.records.rows(); untracked(() => {
+            const rows = this.schemaRecords(); untracked(() => {
                 const current = this.selected();
                 if (current?.id && !this.dirty() && !this.saving()) {
                     const latest = rows.find(r => r.id === current.id);
@@ -49,7 +50,7 @@ export class SchemaDesignerComponent extends ManagementBase {
             });
         });
     }
-    load(record: SchemaRecord): void { this.selected.set(record); this.nameDraft.set(record.name); const d = copy(record.schema); this.draft.set(d); this.baseline.set(JSON.stringify([record.name, d])); this.raw.set(JSON.stringify(d, null, 4)); this.rawError.set(false); this.profileTab.set(0); this.formError.set(''); }
+    load(record: SchemaRecord): void { this.selected.set(record); this.nameDraft.set(record.name); const d = copy(record.schema); this.draft.set(d); this.baseline.set(JSON.stringify([record.name, d])); this.raw.set(JSON.stringify(record.invalidDocument ?? d, null, 4)); this.baselineRaw.set(this.raw()); this.rawError.set(record.invalidDocument !== undefined); this.profileTab.set(0); this.formError.set(''); }
     beginCreate(): void {
         if (this.saving() || this.dirty()) { this.formError.set('Сохраните изменения или отмените их перед созданием новой схемы.'); return; }
         const definition = this.sources().find(d => d.code === this.newSource());
@@ -60,7 +61,7 @@ export class SchemaDesignerComponent extends ManagementBase {
     }
     relatedSchemas(key: string | undefined): readonly SchemaRecord[] {
         const source = this.selected()?.definition.relations.find(r=>r.key===key)?.source;
-        return this.records.rows().filter(r => r.schema.source === source && r.id !== this.selected()?.id);
+        return this.schemaRecords().filter(r => r.invalidDocument === undefined && r.schema.source === source && r.id !== this.selected()?.id);
     }
     changeRelation(block: Block, key: string): void { block.relation = key; delete block.schemaId; this.touch(); }
     select(record: SchemaRecord): void {
@@ -72,7 +73,7 @@ export class SchemaDesignerComponent extends ManagementBase {
     }
     reload(): void {
         if (this.saving()) return;
-        const current = this.records.rows().find(r => r.id === this.selected()?.id); if (current) this.load(current);
+        const current = this.schemaRecords().find(r => r.id === this.selected()?.id); if (current) this.load(current);
         else { this.selected.set(null); this.draft.set(null); this.nameDraft.set(''); this.raw.set(''); this.rawError.set(false); this.baseline.set(''); this.formError.set(''); }
         this.records.reset(); this.confirmDiscard.set(false);
     }
@@ -159,11 +160,12 @@ export class SchemaDesignerComponent extends ManagementBase {
     save(): void {
         const r = this.selected(), d = this.draft(); if (!r || !d || !this.valid() || this.saving()) return;
         const name = this.nameDraft().trim(), schema = copy(d), raw = this.raw();
-        const request = r.id ? this.http.put<SchemaRecord>(`${url}/${r.id}`, {name,schema}) : this.http.post<SchemaRecord>(url, {name,schema});
+        const request = r.id ? this.http.put<StoredSchemaRecord>(`${url}/${r.id}`, {name,schema}) : this.http.post<StoredSchemaRecord>(url, {name,schema});
         this.mutate(request, v => {
-            const record = v as SchemaRecord;
+            const record = attachDefinition(v as StoredSchemaRecord,jsonEngineSources.metadata);
+            if (!record) {this.records.reset();return;}
             if (JSON.stringify(this.draft()) === JSON.stringify(schema) && this.nameDraft().trim() === name && this.raw() === raw) this.load(record);
-            else {this.selected.set(record);this.baseline.set(JSON.stringify([record.name,record.schema]));}
+            else {this.selected.set(record);this.baseline.set(JSON.stringify([record.name,record.schema]));this.baselineRaw.set(JSON.stringify(record.schema,null,4));}
             this.records.refreshEntity(record.id);
         }, 'Схема сохранена.');
     }
@@ -177,7 +179,7 @@ export class SchemaDesignerComponent extends ManagementBase {
     showPreview(): void {
         const record = this.selected(), schema = this.draft(); if (!record || !schema || !this.valid()) return;
         const current = copy({ ...record, id: record.id || crypto.randomUUID(), name: this.nameDraft(), schema });
-        this.previewRecords.set(copy(this.records.rows().map(r => r.id === current.id ? current : r)));
+        this.previewRecords.set(copy(this.schemaRecords().filter(r=>r.invalidDocument===undefined || r.id===current.id).map(r => r.id === current.id ? current : r)));
         this.preview.set(current);
     }
 }

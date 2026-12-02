@@ -2,11 +2,11 @@ export type EventConnectionState = 'disconnected' | 'connecting' | 'connected' |
 export type EntityChanged = { id: string; enterpriseId?: string };
 export type ReportBoxEventMap = {
     'navigation.changed': EntityChanged;
-    'jsonengine.schema.updated': EntityChanged;
-    'jsonengine.schema.organizations.updated': EntityChanged;
-    'jsonengine.schema.administrators.updated': EntityChanged;
-    'jsonengine.schema.users.updated': EntityChanged;
-    'jsonengine.schema.roles.updated': EntityChanged;
+    'schema.changed': EntityChanged;
+    'schema.organizations.changed': EntityChanged;
+    'schema.administrators.changed': EntityChanged;
+    'schema.users.changed': EntityChanged;
+    'schema.roles.changed': EntityChanged;
     'enterprise.admin.changed': EntityChanged & { enterpriseId: string };
     'enterprise.created': EntityChanged;
     'enterprise.updated': EntityChanged;

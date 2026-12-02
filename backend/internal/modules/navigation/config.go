@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine"
+	schemastore "github.com/MrAmperage/ReportBox/backend/internal/modules/schemas"
 	"github.com/google/uuid"
 )
 
@@ -36,7 +36,7 @@ type Item struct {
 	ComponentKey string     `json:"componentKey,omitempty"`
 }
 
-func validate(items []Item, schemas map[uuid.UUID]jsonengine.NavigationSchemaInfo) error {
+func validate(items []Item, schemas map[uuid.UUID]schemastore.NavigationSchemaInfo) error {
 	invalid := fmt.Errorf("invalid navigation configuration")
 	if items == nil || len(items) > maxItems {
 		return invalid
@@ -70,7 +70,7 @@ func validate(items []Item, schemas map[uuid.UUID]jsonengine.NavigationSchemaInf
 				return invalid
 			}
 		case "component":
-			if item.SchemaID != nil || !slug.MatchString(item.ComponentKey) {
+			if item.SchemaID != nil || !allowsComponent(item.ComponentKey, item.Scope, item.Permissions) {
 				return invalid
 			}
 		default:
@@ -95,9 +95,9 @@ func validate(items []Item, schemas map[uuid.UUID]jsonengine.NavigationSchemaInf
 	return nil
 }
 
-// A parent may only restrict its descendants. Source permissions are mandatory
-// even if a stale configuration is read after a source definition changes.
-func visible(items []Item, scope string, has func(string) bool, schemas map[uuid.UUID]jsonengine.NavigationSchemaInfo) []Item {
+// A parent may only restrict its descendants. Source and component permissions
+// are mandatory even if a stale configuration is read after a definition changes.
+func visible(items []Item, scope string, has func(string) bool, schemas map[uuid.UUID]schemastore.NavigationSchemaInfo) []Item {
 	children := map[uuid.UUID][]Item{}
 	for _, item := range items {
 		parent := uuid.Nil
@@ -142,7 +142,7 @@ func visible(items []Item, scope string, has func(string) bool, schemas map[uuid
 					out = append(out, item)
 				}
 			case "component":
-				if len(item.Permissions) > 0 {
+				if item.SchemaID == nil && allowsComponent(item.ComponentKey, item.Scope, item.Permissions) {
 					out = append(out, item)
 				}
 			}
@@ -153,9 +153,9 @@ func visible(items []Item, scope string, has func(string) bool, schemas map[uuid
 }
 
 // One-time import of the previous static menu. No new schema is generated.
-func initialItems(schemas map[uuid.UUID]jsonengine.NavigationSchemaInfo) []Item {
+func initialItems(schemas map[uuid.UUID]schemastore.NavigationSchemaInfo) []Item {
 	out := []Item{}
-	ordered := make([]jsonengine.NavigationSchemaInfo, 0, len(schemas))
+	ordered := make([]schemastore.NavigationSchemaInfo, 0, len(schemas))
 	for _, s := range schemas {
 		ordered = append(ordered, s)
 	}

@@ -5,10 +5,11 @@
 ## Состояние
 
 - Проверенный `main`: `8d96a426a8ed1a9eb8bb7ac8da8d641e64ce9054`, CI [46883515933](https://github.com/MrAmperage/ReportBox/actions/runs/46883515933) успешен. Ранее подтверждены вход System и смена логина через CLI; остальные ручные сценарии не подтверждены.
-- Ветка `JsonEngineSources` на `027205a440a2b588ea89664169dee630693a3646` содержит общий JsonEngineComponent и реестр источников вместо трёх прикладных страниц. CI ветки на момент проверки не запускался. Новый локальный комплект подготовлен поверх этого коммита, ещё не опубликован.
-- Новый комплект: тип схемы `dictionary`, `DictionarySchema`, `DictionaryFormComponent`; UUID, имя, JSONB, даты; источник внутри JSON, несколько схем на источник, создание/удаление, LWW, без исходных схем, `code` записи, revision/reset/legacySource. Метаданные источников для серверной валидации сохранены отдельно от конфигурации. Связанные справочники по UUID, удаление используемых схем запрещено. Разовая конвертация старых схем сохраняет UUID и даты. См. [JsonEngine](docs/modules/json-engine.md).
-- Динамическая конфигурация меню PostgreSQL, три типа пунктов `group/schema/component`; ComponentRegistry lazy-load; System-конструкторы остаются статическими. Полномочия источника и компонента обязательны. Старые пункты импортируются один раз по UUID существующих схем. См. [Workspace](docs/modules/workspace.md).
-- 26/26 локальных pure-тестов Node прошли; строгая проверка типов чистых модулей с минимальными объявлениями внешних типов прошла. Go 1.27, зависимости, PostgreSQL и Angular production build локально недоступны; серверная конвертация, новые PG-тесты, сборка Angular и браузер не подтверждены. Не считать комплект готовым к production до CI и проверки на копии старой базы. Утверждённые дизайн-референсы не заменены.
+- Ветка `JsonEngineSources` на `9ec14f1faf6e9363e8c3cb614ffab7a884fa945d`, CI не запускался. Новый локальный комплект подготовлен поверх неё, включает ранее переданный, ещё не опубликованный фикс allowlist компонентов.
+- Backend-модуль `schemas` заменяет `jsonengine`; таблица `schemas`, UUID/name/JSONB/даты, `json.RawMessage`, `/api/schemas`, `schema.manage`, `schema.changed` и отдельные читательские события. Backend знает только политику чтения и зарезервированные ссылки `schemaId`, не структуру интерфейса. Разовая конвертация сохраняет UUID/даты/JSON и пункты меню; старый бинарник несовместим. [Schemas](docs/modules/schemas.md).
+- JsonEngine исключительно frontend: тип `dictionary`, один JsonEngineComponent, метаданные и поведение в локальном реестре источников DataStore. Нет `/api/json-engine/sources`, `definition` в DTO, исходных схем или ревизий. Невалидная схема не рендерится, конструктор поддерживает исправление JSON известного источника. [JsonEngine](docs/modules/json-engine.md).
+- Динамическое меню `group/schema/component`; allowlist компонентов проверяется сервером и frontend, System-конструкторы статические, права старого меню конвертируются. [Workspace](docs/modules/workspace.md).
+- Подтверждены 28 локальных pure-тестов Node, строгая проверка типов чистых модулей с локальными декларациями зависимостей. Go 1.27, внешние Go-зависимости, PostgreSQL и Angular production build недоступны локально; Go/PG тесты и визуальная проверка не выполнены. Перед production обязательны CI, проверка обоих старых форматов хранения на копии БД и backup.
 - Production-конфигурация — [развёртывание](docs/deployment.md#production). Серверный Compose не получен; не заменять автоматически. Bootstrap не перезаписывает существующую System. Для production `AUTH_COOKIE_SECURE=true`; секреты не сохранять. `TRUSTED_PROXY_CIDRS` по умолчанию пуст.
 
 ## Следующие задачи
@@ -18,6 +19,6 @@
 
 ## Источники решений
 
-[Архитектура](docs/architecture.md) · [Развёртывание](docs/deployment.md) · [Authentication](docs/modules/authentication.md) · [Enterprise](docs/modules/enterprise.md) · [Workspace](docs/modules/workspace.md) · [DataStore](docs/modules/data-store.md) · [EnterpriseFrontend](docs/modules/enterprise-frontend.md) · [JsonEngine](docs/modules/json-engine.md) · [Events](docs/modules/events.md) · [Дизайн](docs/design/README.md).
+[Архитектура](docs/architecture.md) · [Развёртывание](docs/deployment.md) · [Authentication](docs/modules/authentication.md) · [Enterprise](docs/modules/enterprise.md) · [Workspace](docs/modules/workspace.md) · [DataStore](docs/modules/data-store.md) · [EnterpriseFrontend](docs/modules/enterprise-frontend.md) · [Schemas](docs/modules/schemas.md) · [JsonEngine](docs/modules/json-engine.md) · [Events](docs/modules/events.md) · [Дизайн](docs/design/README.md).
 
 Для нового диалога передать AGENTS.md, PROJECT_CONTEXT.md, репозиторий и рабочую ветку; сверить исходники перед изменениями.

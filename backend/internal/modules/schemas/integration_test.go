@@ -1,4 +1,4 @@
-package jsonengine_test
+package schemas_test
 
 import (
 	"bytes"
@@ -15,10 +15,8 @@ import (
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
-	j "github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine"
-	"github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine/accounts"
-	"github.com/MrAmperage/ReportBox/backend/internal/modules/jsonengine/organizations"
 	nav "github.com/MrAmperage/ReportBox/backend/internal/modules/navigation"
+	j "github.com/MrAmperage/ReportBox/backend/internal/modules/schemas"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
@@ -51,7 +49,7 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	pool.SetMaxOpenConns(1)
 	pool.SetMaxIdleConns(1)
 	pool.SetConnMaxLifetime(0)
-	schema := "jsonengine_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	schema := "schemas_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if err := db.WithContext(ctx).Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +77,7 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 		router = chi.NewRouter()
 		app := fx.New(fx.NopLogger,
 			fx.Supply(&database.Database{ORM: db, SQL: pool}, slog.New(slog.NewTextHandler(io.Discard, nil))),
-			events.Module, enterprise.Module, authentication.Module, j.Module, accounts.Module, organizations.Module, fx.Provide(j.NewNavigationSchemas), nav.Module,
+			events.Module, enterprise.Module, authentication.Module, j.Module, fx.Provide(j.NewNavigationSchemas), nav.Module,
 			fx.Populate(&auth, &bus),
 			fx.Invoke(func(routes httpserver.RouteParams) {
 				for _, route := range routes.Routes {
@@ -166,53 +164,42 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 			}
 		}
 	}
-	const base = "/api/json-engine/schemas"
-	var list []j.View
+	const base = "/api/schemas"
+	var list []j.Record
 	call(http.MethodGet, base, system, nil, false, 200, &list)
 	if len(list) != 0 {
 		t.Fatal("fresh install generated schemas")
-	}
-	var sources []j.Definition
-	call(http.MethodGet, "/api/json-engine/sources", system, nil, false, 200, &sources)
-	if len(sources) != 4 {
-		t.Fatal("missing source definitions")
 	}
 	var menu []nav.Item
 	call(http.MethodGet, "/api/navigation/items", system, nil, false, 200, &menu)
 	if len(menu) != 0 {
 		t.Fatal("fresh menu must be empty")
 	}
-	makeSchema := func(source string) j.Schema {
-		var d j.Definition
-		for _, v := range sources {
-			if v.Code == source {
-				d = v
-				break
-			}
-		}
-		titleField := "name"
-		if source == "users" || source == "administrators" {
-			titleField = "login"
-		}
-		form := []j.FormField{}
-		for _, f := range d.Fields {
-			if f.Editable {
-				form = append(form, j.FormField{Field: f.Key, Label: f.Label})
-			}
-		}
-		return j.Schema{Type: "dictionary", Source: source, Title: d.Name, Columns: []j.Column{{Field: titleField, Label: "Имя", Width: 180}}, Search: []string{}, Filters: []string{}, Profile: j.Profile{TitleField: titleField, Tabs: []j.Tab{{ID: "main", Label: "Основное", Blocks: []j.Block{{Kind: "fields", Label: "Сведения", Columns: 1, Fields: []j.DisplayField{{Field: titleField, Label: "Имя"}}}}}}}, Form: form, Actions: []string{}}
+	makeSchema := func(source string) map[string]any {
+		return map[string]any{"source": source, "type": "custom-client-type", "title": source, "custom": map[string]any{"arbitrary": true, "number": json.Number("9007199254740993")}}
 	}
-	create := func(source, name string, schema j.Schema) j.View {
-		var v j.View
+	doc := func(v j.Record) map[string]any {
+		t.Helper()
+		var result map[string]any
+		dec := json.NewDecoder(bytes.NewReader(v.Schema))
+		dec.UseNumber()
+		if err := dec.Decode(&result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	create := func(source, name string, schema map[string]any) j.Record {
+		t.Helper()
+		var v j.Record
 		call(http.MethodPost, base, system, map[string]any{"name": name, "schema": schema}, true, 200, &v)
-		if v.ID == uuid.Nil || v.Schema.Source != source || v.Name != name {
+		if v.ID == uuid.Nil || doc(v)["source"] != source || v.Name != name {
 			t.Fatal("invalid created schema")
 		}
 		return v
 	}
 	admins := create("administrators", "Администраторы", makeSchema("administrators"))
 	orgSchema := makeSchema("organizations")
-	orgSchema.Profile.Tabs[0].Blocks = append(orgSchema.Profile.Tabs[0].Blocks, j.Block{Kind: "relation", Label: "Администраторы", Relation: "administrators", SchemaID: &admins.ID, Fields: []j.DisplayField{}})
+	orgSchema["nested"] = []any{map[string]any{"schemaId": admins.ID}}
 	initial := create("organizations", "Основной справочник", orgSchema)
 	users := create("users", "Пользователи", makeSchema("users"))
 	another := create("users", "Пользователи", makeSchema("users"))
@@ -228,10 +215,18 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	call(http.MethodGet, usersPath, deniedToken, nil, false, 403, nil)
 	call(http.MethodPost, base, adminToken, map[string]any{"name": "X", "schema": makeSchema("users")}, true, 403, nil)
 	call(http.MethodDelete, base+"/"+admins.ID.String(), system, nil, true, 409, nil)
-	modified := initial.Schema
-	modified.Title = "Изменённый справочник"
+	for _, invalidDoc := range []map[string]any{
+		{"source": "organizations", "schemaId": uuid.New()},
+		{"source": "organizations", "schemaId": users.ID},
+		{"source": "organizations", "schemaId": initial.ID},
+		{"source": "users"},
+	} {
+		call(http.MethodPut, path, system, map[string]any{"name": "X", "schema": invalidDoc}, true, 400, nil)
+	}
+	modified := doc(initial)
+	modified["title"] = "Изменённый справочник"
 	update := map[string]any{"name": "Новое имя", "schema": modified}
-	sub, err := bus.Subscribe(16, func(e events.Event) bool { return strings.HasPrefix(e.Type, "jsonengine.schema.") })
+	sub, err := bus.Subscribe(16, func(e events.Event) bool { return strings.HasPrefix(e.Type, "schema.") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +241,7 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	}
 	expectEvents := func() {
 		t.Helper()
-		expected := map[string]bool{"jsonengine.schema.updated": true, "jsonengine.schema.organizations.updated": true}
+		expected := map[string]bool{"schema.changed": true, "schema.organizations.changed": true}
 		for len(expected) > 0 {
 			select {
 			case e := <-sub.Events():
@@ -265,18 +260,20 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	}
 	call(http.MethodPut, path, system, update, false, 403, nil)
 	call(http.MethodPut, path, adminToken, update, true, 403, nil)
-	invalid := modified
-	invalid.Title = ""
+	invalid := makeSchema("missing")
 	call(http.MethodPut, path, system, map[string]any{"name": "X", "schema": invalid}, true, 400, nil)
 	call(http.MethodPut, path, system, map[string]any{"name": "X", "schema": map[string]any{"title": "bad", "script": "x"}}, true, 400, nil)
 	noEvent()
-	var saved j.View
+	var saved j.Record
 	call(http.MethodPut, path, system, update, true, 200, &saved)
-	if saved.Name != "Новое имя" || saved.Schema.Title != modified.Title {
+	if saved.Name != "Новое имя" || doc(saved)["title"] != modified["title"] {
 		t.Fatal("update failed")
 	}
+	if doc(saved)["custom"].(map[string]any)["number"] != json.Number("9007199254740993") {
+		t.Fatal("opaque number lost precision")
+	}
 	expectEvents()
-	modified.Title = "Последнее сохранение"
+	modified["title"] = "Последнее сохранение"
 	update["schema"] = modified
 	call(http.MethodPut, path, system, update, true, 200, &saved)
 	expectEvents()
@@ -297,9 +294,9 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	stop(app)
 	app = nil
 	app = start()
-	var fetched j.View
+	var fetched j.Record
 	call(http.MethodGet, path, system, nil, false, 200, &fetched)
-	if fetched.ID != initial.ID || fetched.Schema.Title != modified.Title || fetched.Name != "Новое имя" {
+	if fetched.ID != initial.ID || doc(fetched)["title"] != modified["title"] || fetched.Name != "Новое имя" {
 		t.Fatal("restart replaced saved schema")
 	}
 	call(http.MethodGet, "/api/navigation/items", adminToken, nil, false, 200, &menu)
@@ -313,50 +310,71 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	// must keep UUIDs, names, linked schemas and timestamps, then import the old menu once.
 	stop(app)
 	app = nil
-	for _, sql := range []string{"DELETE FROM workspace_navigation", "DELETE FROM json_engine_schemas", "ALTER TABLE json_engine_schemas ADD COLUMN code varchar(100) UNIQUE NOT NULL, ADD COLUMN revision bigint NOT NULL"} {
+	for _, sql := range []string{"DELETE FROM workspace_navigation", "DELETE FROM schemas", "CREATE TABLE json_engine_schemas (id uuid PRIMARY KEY, code varchar(100) UNIQUE NOT NULL, revision bigint NOT NULL, schema jsonb NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL)"} {
 		if err := db.WithContext(ctx).Exec(sql).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	legacyAdmin, legacyOrg := uuid.New(), uuid.New()
 	createdAt := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
-	legacyInsert := func(id uuid.UUID, doc j.Schema) {
-		source := doc.Source
-		doc.Source = ""
-		doc.Type = ""
-		for i := range doc.Profile.Tabs {
-			for k := range doc.Profile.Tabs[i].Blocks {
-				doc.Profile.Tabs[i].Blocks[k].SchemaID = nil
-			}
-		}
+	legacyInsert := func(id uuid.UUID, doc map[string]any) {
+		source := doc["source"]
+		delete(doc, "source")
+		delete(doc, "type")
 		raw, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = db.WithContext(ctx).Exec("INSERT INTO json_engine_schemas (id,code,revision,name,schema,created_at,updated_at) VALUES (?,?,7,'',CAST(? AS jsonb),?,?)", id, source, string(raw), createdAt, createdAt).Error; err != nil {
+		if err = db.WithContext(ctx).Exec("INSERT INTO json_engine_schemas (id,code,revision,schema,created_at,updated_at) VALUES (?,?,7,CAST(? AS jsonb),?,?)", id, source, string(raw), createdAt, createdAt).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	legacyInsert(legacyAdmin, makeSchema("administrators"))
 	oldDoc := makeSchema("organizations")
-	oldDoc.Profile.Tabs[0].Blocks = append(oldDoc.Profile.Tabs[0].Blocks, j.Block{Kind: "relation", Label: "Администраторы", Relation: "administrators", Fields: []j.DisplayField{}})
+	oldDoc["profile"] = map[string]any{"tabs": []any{map[string]any{"blocks": []any{map[string]any{"kind": "relation", "relation": "administrators"}}}}}
 	legacyInsert(legacyOrg, oldDoc)
 	app = start()
-	var converted j.View
+	var converted j.Record
 	call(http.MethodGet, base+"/"+legacyOrg.String(), system, nil, false, 200, &converted)
-	if converted.ID != legacyOrg || converted.Name != oldDoc.Title || converted.Schema.Type != "dictionary" || converted.Schema.Source != "organizations" || !converted.CreatedAt.Equal(createdAt) || !converted.UpdatedAt.Equal(createdAt) {
+	if converted.ID != legacyOrg || converted.Name != oldDoc["title"] || doc(converted)["type"] != "dictionary" || doc(converted)["source"] != "organizations" || !converted.CreatedAt.Equal(createdAt) || !converted.UpdatedAt.Equal(createdAt) {
 		t.Fatal("legacy conversion lost schema metadata")
 	}
-	link := converted.Schema.Profile.Tabs[0].Blocks[1].SchemaID
-	if link == nil || *link != legacyAdmin {
-		t.Fatal("legacy related schema not preserved")
+	if !strings.Contains(string(converted.Schema), legacyAdmin.String()) {
+		t.Fatal("legacy link missing")
 	}
-	if db.Migrator().HasColumn(&j.Record{}, "code") || db.Migrator().HasColumn(&j.Record{}, "revision") {
-		t.Fatal("legacy columns remain")
+	if db.Migrator().HasTable("json_engine_schemas") {
+		t.Fatal("legacy table remains")
 	}
 	call(http.MethodGet, "/api/navigation/items", system, nil, false, 200, &menu)
 	if len(menu) != 1 || menu[0].SchemaID == nil || *menu[0].SchemaID != legacyOrg {
 		t.Fatal("legacy menu not imported")
+	}
+
+	// Also cover upgrades from the intermediate UUID/name schema table with configured menu.
+	stop(app)
+	app = nil
+	if err := db.WithContext(ctx).Exec("ALTER TABLE schemas RENAME TO json_engine_schemas").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.WithContext(ctx).AutoMigrate(&j.Record{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.WithContext(ctx).Exec(`UPDATE workspace_navigation SET items = items || CAST(? AS jsonb)`, `[ {"id":"`+uuid.NewString()+`","parentId":null,"type":"component","title":"Конструктор","icon":"setting","order":90,"scope":"global","permissions":["jsonengine.manage"],"route":"custom-designer","componentKey":"schema-designer"} ]`).Error; err != nil {
+		t.Fatal(err)
+	}
+	app = start()
+	call(http.MethodGet, base+"/"+legacyOrg.String(), system, nil, false, 200, &converted)
+	if converted.ID != legacyOrg || !converted.CreatedAt.Equal(createdAt) {
+		t.Fatal("intermediate table conversion lost UUID or timestamp")
+	}
+	call(http.MethodGet, "/api/navigation/items", system, nil, false, 200, &menu)
+	if len(menu) != 2 {
+		t.Fatal("existing menu was not preserved")
+	}
+	for _, item := range menu {
+		if item.ComponentKey == "schema-designer" && (len(item.Permissions) != 1 || item.Permissions[0] != "schema.manage") {
+			t.Fatal("old menu grant was not converted")
+		}
 	}
 
 }

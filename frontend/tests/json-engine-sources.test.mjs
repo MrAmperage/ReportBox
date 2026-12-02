@@ -21,10 +21,10 @@ test('registry exposes four directory descriptions without acquiring any stores'
     assert.equal(jsonEngineSources.source('missing', system('enterprise.read')), null);
     let resolutions = 0;
     const base = jsonEngineSources.get('organizations');
-    const registry = createJsonEngineSourceRegistry([{...base, relations: [], resource: () => { resolutions++; return '/api/enterprises'; }}]);
+    const registry = createJsonEngineSourceRegistry([{...base, metadata: undefined, relations: [], resource: () => { resolutions++; return '/api/enterprises'; }}]);
     registry.list(); registry.get('organizations');
     assert.equal(resolutions, 0);
-    registry.source('organizations', system('jsonengine.manage'));
+    registry.source('organizations', system('schema.manage'));
     assert.equal(resolutions, 0);
     registry.source('organizations', system('enterprise.read'));
     assert.equal(resolutions, 1);
@@ -36,7 +36,7 @@ test('global organizations preserve the existing DataStore contract', () => {
     assert.deepEqual(jsonEngineSources.source('organizations', ctx), { url: '/api/enterprises', events, entityReads: true, order: 'createdAt' });
     assert.deepEqual(jsonEngineSources.source('organizations', ctx, A), { url: `/api/enterprises/${A}`, events, single: true, eventId: A });
     assert.equal(jsonEngineSources.source('organizations', tenant('enterprise.read')), null);
-    assert.equal(jsonEngineSources.source('organizations', system('jsonengine.manage')), null);
+    assert.equal(jsonEngineSources.source('organizations', system('schema.manage')), null);
 });
 
 test('organization relation supplies the parent context and scoped administrator events', () => {
@@ -109,7 +109,7 @@ test('registration fails for ambiguous keys and missing relation targets', () =>
     assert.throws(() => createJsonEngineSourceRegistry([{...def, resource:'enterprises/anything'},admin]), /Invalid dictionary source/);
     const unsafe = createJsonEngineSourceRegistry([{...def, resource:()=>'/api/enterprises/../auth'},admin]);
     assert.equal(unsafe.source('organizations', system('enterprise.read')), null);
-    const custom = createJsonEngineSourceRegistry([{...def, relations:[], key:'other', resource:()=>'/api/some-other-module/entities'}]);
+    const custom = createJsonEngineSourceRegistry([{...def, metadata:undefined, relations:[], key:'other', resource:()=>'/api/some-other-module/entities'}]);
     assert.equal(custom.source('other',system('enterprise.read')).url, '/api/some-other-module/entities');
 });
 
@@ -187,10 +187,36 @@ test('role behavior protects built-in/current role, checks catalog and excludes 
 test('schema reads by UUID use the existing protected endpoint and filter all schema-reader invalidations by ID', async () => {
     const {schemaSourceById} = await import('../src/app/modules/json-engine/schema-source.ts');
     const source = schemaSourceById(A.toUpperCase());
-    assert.equal(source.url, `/api/json-engine/schemas/${A}`);
+    assert.equal(source.url, `/api/schemas/${A}`);
     assert.equal(source.eventId, A);
     assert.equal(source.single, true);
     assert.equal(source.events.length, 5);
     assert.equal(schemaSourceById('../by-code/users'), null);
     assert.equal(schemaSourceById('00000000-0000-0000-0000-000000000000'), null);
+});
+
+test('all dictionary metadata lives in the trusted frontend source registration', () => {
+    for (const source of jsonEngineSources.list()) {
+        assert.equal(jsonEngineSources.metadata(source.key).code, source.key);
+        assert.ok(source.metadata.fields.length > 0);
+        assert.equal(jsonEngineSources.matchesDefinition(source.key, source.metadata), true);
+    }
+    assert.equal(jsonEngineSources.metadata('permissions'), undefined);
+    assert.equal(jsonEngineSources.metadata('unknown'), undefined);
+    assert.equal(jsonEngineSources.metadata('users').fields.find(f=>f.key==='password').type, 'password');
+    assert.equal(jsonEngineSources.metadata('roles').fields.find(f=>f.key==='permissions').keepInForm, true);
+});
+test('opaque schema records attach local metadata and reject malformed presentation', async () => {
+    const { attachDefinition } = await import('../src/app/modules/json-engine/schema.ts');
+    const schema = {type:'dictionary',source:'organizations',title:'Организации',columns:[{field:'name',label:'Имя',width:200,sortable:true}],search:[],filters:[],profile:{titleField:'name',tabs:[{id:'main',label:'Основное',blocks:[{kind:'fields',label:'Сведения',columns:1,fields:[{field:'name',label:'Имя'}]}]}]},form:[{field:'name',label:'Имя'},{field:'timezone',label:'Часовой пояс'}],actions:[]};
+    const record = {id:A,name:'Справочник',createdAt:'',updatedAt:'',schema,definition:{code:'forged',fields:[]}};
+    assert.equal(attachDefinition(record,jsonEngineSources.metadata).definition,jsonEngineSources.metadata('organizations'));
+    for (const raw of [null, [], {source:'unknown'}, {source:'organizations',columns:'bad'}, {...schema,script:'x'}]) {
+        assert.equal(attachDefinition({...record,schema:raw},jsonEngineSources.metadata),null);
+    }
+    const broken = {source:'organizations',columns:'bad'};
+    const repair=attachDefinition({...record,schema:broken},jsonEngineSources.metadata,true);
+    assert.deepEqual(repair.invalidDocument,broken);
+    assert.deepEqual(repair.schema.columns,[]);
+    assert.equal(repair.schema.source,'organizations');
 });
