@@ -17,6 +17,8 @@ export interface NavigationSection extends NavigationBase {
     readonly route: string;
     /** Feature component loaded inside the current session workspace. */
     readonly loadComponent?: () => Promise<Type<unknown>>;
+    /** Trusted inputs for the selected component; never read directly from URL query parameters. */
+    readonly componentInputs?: Readonly<Record<string, unknown>>;
 }
 export interface NavigationGroup extends NavigationBase {
     readonly kind: 'group';

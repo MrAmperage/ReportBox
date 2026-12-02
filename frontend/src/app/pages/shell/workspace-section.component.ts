@@ -4,7 +4,7 @@ import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
 import type { NavigationSection } from '../../navigation/navigation';
 
-type View = { kind: 'placeholder' | 'loading' | 'error' } | { kind: 'ready'; component: Type<unknown> };
+type View = { kind: 'placeholder' | 'loading' | 'error' } | { kind: 'ready'; component: Type<unknown>; inputs: Record<string, unknown> };
 
 @Component({
     selector: 'app-workspace-section',
@@ -14,7 +14,7 @@ type View = { kind: 'placeholder' | 'loading' | 'error' } | { kind: 'ready'; com
     template: `
         @if (view(); as state) {
             @if (state.kind === 'ready') {
-                <ng-container *ngComponentOutlet="state.component"></ng-container>
+                <ng-container *ngComponentOutlet="state.component; inputs: state.inputs"></ng-container>
             } @else {
                 <section class="section-state">
                     <h1>{{ section().title }}</h1>
@@ -32,14 +32,15 @@ export class WorkspaceSectionComponent {
     readonly view = signal<View>({ kind: 'placeholder' });
     constructor() {
         effect(onCleanup => {
-            const loader = this.section().loadComponent;
+            const section = this.section();
+            const loader = section.loadComponent;
             if (!loader) { this.view.set({ kind: 'placeholder' }); return; }
             this.view.set({ kind: 'loading' });
             let active = true;
             onCleanup(() => { active = false; });
             // Do not create a component or apply a result after route/session destruction.
             void Promise.resolve().then(loader).then(component => {
-                if (active) this.view.set({ kind: 'ready', component });
+                if (active) this.view.set({ kind: 'ready', component, inputs: { ...section.componentInputs } });
             }).catch(() => {
                 if (active) this.view.set({ kind: 'error' });
             });

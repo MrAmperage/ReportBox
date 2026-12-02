@@ -6,7 +6,7 @@ import { AuthenticationService } from '../../services/authentication/authenticat
 import { userErrorMessage } from '../../services/user-messages/user-error-message';
 import { DataStoreConnection, DataStoreRegistry, type DataStoreSource } from '../../services/data-store/data-store';
 import type { Identified } from '../../services/data-store/entity-state';
-import { directorySources, type DirectorySourceContext } from '../json-engine/directory-sources';
+import { jsonEngineSources, type JsonEngineSourceContext } from '../json-engine/json-engine-sources';
 
 /** Page-specific editing state; entity lists live in session DataStore. */
 export class ManagementBase {
@@ -23,16 +23,16 @@ export class ManagementBase {
     list<T extends Identified>(source: () => DataStoreSource | null): DataStoreConnection<T> {
         return new DataStoreConnection<T>(this.registry, source);
     }
-    protected sourceContext(organizationId?: string): DirectorySourceContext {
+    protected sourceContext(organizationId?: string): JsonEngineSourceContext {
         return { principal: this.principal(), organizationId };
     }
-    protected directorySource(key: string, itemId?: string, organizationId?: string): DataStoreSource | null {
-        return directorySources.source(key, this.sourceContext(organizationId), itemId);
+    protected engineSource(key: string, itemId?: string, organizationId?: string): DataStoreSource | null {
+        return jsonEngineSources.source(key, this.sourceContext(organizationId), itemId);
     }
     /** The trusted registry resolves all application directory REST operations. */
-    protected mutateDirectory(key: string, action: string, itemId: string | undefined, body: unknown, onSuccess: (result: unknown) => void, message: string, organizationId?: string): void {
+    protected mutateSource(key: string, action: string, itemId: string | undefined, body: unknown, onSuccess: (result: unknown) => void, message: string, organizationId?: string): void {
         if (this.saving()) return;
-        const request = directorySources.request(key, this.sourceContext(organizationId), action, itemId, body);
+        const request = jsonEngineSources.request(key, this.sourceContext(organizationId), action, itemId, body);
         if (!request) {
             this.formError.set('Действие сейчас недоступно. Обновите сведения и проверьте полномочия.');
             return;
