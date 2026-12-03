@@ -1,5 +1,6 @@
 import type { Type } from '@angular/core';
 import type { AuthenticationPrincipal } from '../services/authentication/authentication.types';
+import { effectiveEnterpriseId, isGlobal } from '../services/authentication/session-scope';
 
 export type NavigationScope = 'global' | 'enterprise';
 interface NavigationBase {
@@ -53,9 +54,7 @@ export function validateNavigation(nodes: readonly NavigationNode[]): void {
 /** Pure access projection. A parent can restrict children, never grant access. */
 export function visibleNavigation(nodes: readonly NavigationNode[], principal: AuthenticationPrincipal | null): NavigationNode[] {
     if (!principal?.user.isActive || principal.user.enterpriseId !== principal.role.enterpriseId) return [];
-    const scope: NavigationScope | null = principal.role.kind === 'system'
-        ? (principal.user.enterpriseId === null ? 'global' : null)
-        : (principal.user.enterpriseId !== null ? 'enterprise' : null);
+    const scope: NavigationScope | null = isGlobal(principal) ? 'global' : effectiveEnterpriseId(principal) !== null ? 'enterprise' : null;
     if (!scope) return [];
     const granted = new Set(principal.permissions);
     function filter(items: readonly NavigationNode[]): NavigationNode[] {

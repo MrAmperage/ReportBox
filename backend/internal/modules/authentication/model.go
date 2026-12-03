@@ -42,35 +42,37 @@ type RolePermission struct {
 func (RolePermission) TableName() string { return "auth_role_permissions" }
 
 type User struct {
-	ID           uuid.UUID              `gorm:"type:uuid;primaryKey" json:"id"`
-	EnterpriseID *uuid.UUID             `gorm:"type:uuid;index" json:"enterpriseId"`
-	Enterprise   *enterprise.Enterprise `gorm:"foreignKey:EnterpriseID;constraint:OnDelete:RESTRICT" json:"-"`
-	RoleID       uuid.UUID              `gorm:"type:uuid;not null;index" json:"roleId"`
-	Role         Role                   `gorm:"foreignKey:RoleID;constraint:OnDelete:RESTRICT" json:"-"`
-	Login        string                 `gorm:"type:varchar(100);uniqueIndex;not null" json:"login"`
-	PasswordHash string                 `gorm:"type:text;not null" json:"-"`
-	FirstName    string                 `gorm:"type:varchar(100);not null" json:"firstName"`
-	LastName     string                 `gorm:"type:varchar(100);not null" json:"lastName"`
-	MiddleName   string                 `gorm:"type:varchar(100);not null" json:"middleName"`
-	IsActive     bool                   `gorm:"not null" json:"isActive"`
-	CreatedAt    time.Time              `gorm:"type:timestamptz;not null" json:"createdAt"`
-	UpdatedAt    time.Time              `gorm:"type:timestamptz;not null" json:"updatedAt"`
-	DeletedAt    gorm.DeletedAt         `gorm:"type:timestamptz;index" json:"-"`
+	ID                   uuid.UUID              `gorm:"type:uuid;primaryKey" json:"id"`
+	EnterpriseID         *uuid.UUID             `gorm:"type:uuid;index" json:"enterpriseId"`
+	Enterprise           *enterprise.Enterprise `gorm:"foreignKey:EnterpriseID;constraint:OnDelete:RESTRICT" json:"-"`
+	SelectedEnterpriseID *uuid.UUID             `gorm:"type:uuid;index" json:"-"`
+	RoleID               uuid.UUID              `gorm:"type:uuid;not null;index" json:"roleId"`
+	Role                 Role                   `gorm:"foreignKey:RoleID;constraint:OnDelete:RESTRICT" json:"-"`
+	Login                string                 `gorm:"type:varchar(100);uniqueIndex;not null" json:"login"`
+	PasswordHash         string                 `gorm:"type:text;not null" json:"-"`
+	FirstName            string                 `gorm:"type:varchar(100);not null" json:"firstName"`
+	LastName             string                 `gorm:"type:varchar(100);not null" json:"lastName"`
+	MiddleName           string                 `gorm:"type:varchar(100);not null" json:"middleName"`
+	IsActive             bool                   `gorm:"not null" json:"isActive"`
+	CreatedAt            time.Time              `gorm:"type:timestamptz;not null" json:"createdAt"`
+	UpdatedAt            time.Time              `gorm:"type:timestamptz;not null" json:"updatedAt"`
+	DeletedAt            gorm.DeletedAt         `gorm:"type:timestamptz;index" json:"-"`
 }
 
 func (User) TableName() string { return "auth_users" }
 
 type Session struct {
-	ID             uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID         uuid.UUID  `gorm:"type:uuid;not null;index" json:"userId"`
-	User           User       `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"-"`
-	TokenHash      string     `gorm:"type:char(64);uniqueIndex;not null" json:"-"`
-	IPAddress      string     `gorm:"type:varchar(128);not null" json:"ipAddress"`
-	UserAgent      string     `gorm:"type:varchar(512);not null" json:"userAgent"`
-	CreatedAt      time.Time  `gorm:"type:timestamptz;not null" json:"createdAt"`
-	LastActivityAt time.Time  `gorm:"type:timestamptz;not null" json:"lastActivityAt"`
-	ExpiresAt      time.Time  `gorm:"type:timestamptz;not null;index" json:"expiresAt"`
-	RevokedAt      *time.Time `gorm:"type:timestamptz;index" json:"revokedAt"`
+	ID                 uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID             uuid.UUID  `gorm:"type:uuid;not null;index" json:"userId"`
+	User               User       `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"-"`
+	ActiveEnterpriseID *uuid.UUID `gorm:"type:uuid;index" json:"-"`
+	TokenHash          string     `gorm:"type:char(64);uniqueIndex;not null" json:"-"`
+	IPAddress          string     `gorm:"type:varchar(128);not null" json:"ipAddress"`
+	UserAgent          string     `gorm:"type:varchar(512);not null" json:"userAgent"`
+	CreatedAt          time.Time  `gorm:"type:timestamptz;not null" json:"createdAt"`
+	LastActivityAt     time.Time  `gorm:"type:timestamptz;not null" json:"lastActivityAt"`
+	ExpiresAt          time.Time  `gorm:"type:timestamptz;not null;index" json:"expiresAt"`
+	RevokedAt          *time.Time `gorm:"type:timestamptz;index" json:"revokedAt"`
 }
 
 func (Session) TableName() string { return "auth_sessions" }

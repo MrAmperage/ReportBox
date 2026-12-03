@@ -1,4 +1,5 @@
 import type { DataStoreSource } from '../../../services/data-store/data-store';
+import { effectiveEnterpriseId, isGlobal } from '../../../services/authentication/session-scope';
 import type { JsonEngineSourceDefinition, JsonEngineSourceContext, JsonEngineRequest } from './source.types';
 
 const keyPattern = /^[a-z][a-z0-9-]*$/;
@@ -11,7 +12,7 @@ export function permitted(context: JsonEngineSourceContext, permissions: readonl
 function accessOrganization(def: JsonEngineSourceDefinition, context: JsonEngineSourceContext): string | null | undefined {
     if (!permitted(context, [def.permission])) return undefined;
     const p = context.principal!;
-    const system = p.role.kind === 'system' && p.user.enterpriseId === null;
+    const system = isGlobal(p);
     let organizationId: string | null;
     switch (def.scope) {
         case 'global':
@@ -22,10 +23,12 @@ function accessOrganization(def: JsonEngineSourceDefinition, context: JsonEngine
             if (!system || !validId(context.organizationId)) return undefined;
             organizationId = context.organizationId;
             break;
-        case 'enterprise':
-            if (p.role.kind === 'system' || !validId(p.user.enterpriseId) || (context.organizationId !== undefined && context.organizationId !== p.user.enterpriseId)) return undefined;
-            organizationId = p.user.enterpriseId;
+        case 'enterprise': {
+            const eid = effectiveEnterpriseId(p);
+            if (!validId(eid) || (context.organizationId !== undefined && context.organizationId !== eid)) return undefined;
+            organizationId = eid;
             break;
+        }
         default: return undefined;
     }
     return organizationId;
@@ -81,7 +84,7 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
         if (!target || target.lookupOnly || (relation.scope !== target.metadata?.scope)) throw new Error(`Unknown related dictionary source: ${relation.source}`);
     }
     const resolve = (key: string, context: JsonEngineSourceContext): JsonEngineSourceDefinition | undefined => {
-        const system = context.principal?.role.kind === 'system';
+        const system = !!context.principal && isGlobal(context.principal);
         const def = get(key);
         const candidate = system && def?.organization ? def.organization : def;
         return candidate && accessOrganization(candidate, context) !== undefined ? candidate : undefined;

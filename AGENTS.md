@@ -43,3 +43,7 @@ ReportBox — система диспетчеризации промышленн
 ## Контекст
 
 `AGENTS.md` — постоянные правила, `PROJECT_CONTEXT.md` — текущее состояние для переноса между диалогами, [README.md](README.md) — запуск и навигация.
+
+## Рабочий контекст организации
+
+Рабочая область System может быть глобальной или одной выбранной организацией; реальная учётная запись и роль неизменны. Backend прикладных HTTP-операций использует `authentication.Service.WithRequestActor`, `Principal.EffectiveEnterpriseID()`, `IsGlobal()`, `AllowsEnterprise()` и эффективные права, а не `User.EnterpriseID`/`Role.Kind` как область доступа. Frontend использует `effectiveEnterpriseId()`/`isGlobal()`, данные привязывает к поколению workspace. Не объединять глобальные и tenant-права и не подменять пользователя. Контракт: [Authentication](docs/modules/authentication.md#рабочий-контекст-организации).

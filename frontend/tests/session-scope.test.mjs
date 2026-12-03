@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sameAccessScope } from '../src/app/services/authentication/session-scope.ts';
+import { sameAccessScope, effectiveEnterpriseId, contextKey, isGlobal } from '../src/app/services/authentication/session-scope.ts';
 
 const principal = {
     sessionId: 'session-a',
@@ -25,4 +25,15 @@ test('changes in identity, tenant, role, activity or permissions invalidate scop
     }
     assert.equal(sameAccessScope(principal, { ...principal, permissions: ['user.read'] }), false);
     assert.equal(sameAccessScope(principal, { ...principal, permissions: ['user.read', 'role.update'] }), false);
+});
+
+test('System selection is part of the security scope, not the account identity', () => {
+    const a = {...principal,user:{...principal.user,enterpriseId:null},role:{...principal.role,enterpriseId:null,kind:'system',isSystem:true},activeEnterpriseId:'tenant-a',activeEnterpriseName:'A'};
+    assert.equal(contextKey(a),'tenant-a');
+    assert.equal(isGlobal(a),false);
+    assert.equal(sameAccessScope(a,{...a,activeEnterpriseId:'tenant-b'}),false);
+    assert.equal(sameAccessScope(a,{...a,activeEnterpriseId:null}),false);
+    assert.equal(sameAccessScope(a,{...a,activeEnterpriseName:'Renamed'}),true);
+    assert.equal(isGlobal({...a,activeEnterpriseId:null}),true);
+    assert.equal(effectiveEnterpriseId({...principal,activeEnterpriseId:'foreign'}),principal.user.enterpriseId);
 });

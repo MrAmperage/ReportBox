@@ -13,6 +13,7 @@ import (
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
+	"github.com/go-chi/chi/v5"
 	"go.uber.org/fx"
 )
 
@@ -111,7 +112,15 @@ func newService(p params) (*Service, error) {
 func models() []database.Model {
 	return []database.Model{{Value: &Role{}}, {Value: &Permission{}}, {Value: &RolePermission{}}, {Value: &User{}}, {Value: &Session{}}}
 }
-func routes(s *Service) httpserver.Routes { return httpserver.Routes{Register: s.registerRoutes} }
+func routes(s *Service) httpserver.Routes {
+	return httpserver.Routes{Register: func(r chi.Router) {
+		r.Group(func(r chi.Router) {
+			r.Use(bindEnterpriseRequestContext)
+			s.registerRoutes(r)
+		})
+		s.registerOrganizationContextRoutes(r)
+	}}
+}
 
 var Module = fx.Module("authentication",
 	fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))),

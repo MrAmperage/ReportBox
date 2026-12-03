@@ -73,10 +73,10 @@ func (s *service) register(r chi.Router) {
 	})
 }
 func scopeOf(p authentication.Principal) string {
-	if p.Role.Kind == "system" && p.User.EnterpriseID == nil {
+	if p.IsGlobal() {
 		return "global"
 	}
-	if p.Role.Kind != "system" && p.User.EnterpriseID != nil {
+	if p.EffectiveEnterpriseID() != nil {
 		return "enterprise"
 	}
 	return ""
@@ -93,6 +93,8 @@ func reply(w http.ResponseWriter, v any, err error) {
 			status, code = 403, "forbidden"
 		case errors.Is(err, authentication.ErrInvalid):
 			status, code = 400, "invalid_input"
+		case errors.Is(err, authentication.ErrConflict):
+			status, code = 409, "conflict"
 		}
 		v = map[string]string{"error": code}
 	}

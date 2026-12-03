@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createComponentRegistry,projectMenu,validMenu} from '../src/app/navigation/menu.ts';
-import {visibleNavigation,findSection} from '../src/app/navigation/navigation.ts';
+import './support/typescript-imports.mjs';
+const {visibleNavigation,findSection} = await import('../src/app/navigation/navigation.ts');
 const G='11111111-1111-4111-8111-111111111111', S='22222222-2222-4222-8222-222222222222', C='33333333-3333-4333-8333-333333333333', T='44444444-4444-4444-8444-444444444444';
 let loads=0;const loader=async()=>{loads++;};
 const registry=createComponentRegistry([{key:'custom-page',name:'Компонент',scope:'enterprise',permissions:['role.read'],loadComponent:loader}]);

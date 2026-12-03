@@ -11,7 +11,7 @@ export function rolePreview(): PreviewFixture {
     };
     return {
         rows: [
-            project({ id: 'sample1', name: 'Администратор', description: 'Встроенная роль', isSystem: true, permissions: permissions.map(p => p.value), ...dates }),
+            project({ id: 'sample1', name: 'Администратор организации', description: 'Встроенная роль', isSystem: true, permissions: permissions.map(p => p.value), ...dates }),
             project({ id: 'sample2', name: 'Диспетчер', description: 'Работа с оперативными данными', isSystem: false, permissions: ['user.read'], ...dates }),
         ],
         options: { permissions }, project,

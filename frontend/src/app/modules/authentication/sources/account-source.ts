@@ -29,7 +29,7 @@ export function accountBehavior(admin: boolean): JsonEngineSourceBehavior {
         activeLookups: c => !admin && allowed(c, 'role.read') ? ['roles'] : [],
         project: (row, c) => {
             const role = c.lookups['roles'] ? roleLookup(c.lookups['roles'].rows).get(text(row['roleId'])) : undefined;
-            return { ...row, fullName: [row['lastName'], row['firstName'], row['middleName']].filter(v => typeof v === 'string' && v).join(' '), roleName: admin ? 'Администратор' : role ? roleName(role) : '' };
+            return { ...row, fullName: [row['lastName'], row['firstName'], row['middleName']].filter(v => typeof v === 'string' && v).join(' '), roleName: admin ? 'Администратор организации' : role ? roleName(role) : '' };
         },
         canCreate: c => grant(c, 'user.create') && (admin ? c.parentReady && c.parent?.id === c.organizationId && c.parent?.['isActive'] === true : allowedRoles(c).length > 0),
         actions: (row, c) => !manageable(row, c) ? [] : [

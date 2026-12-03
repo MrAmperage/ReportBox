@@ -257,7 +257,7 @@ test('users has one identity and two disjoint access contexts', () => {
     assert.equal(own.metadata.fields.some(f=>f.key==='roleId'), true);
     assert.equal(related.metadata.fields.some(f=>f.key==='roleId'), false);
     assert.equal(related.metadata.scope,'organization');
-    assert.equal(related.preview().rows[0].roleName,'Администратор');
+    assert.equal(related.preview().rows[0].roleName,'Администратор организации');
     assert.ok(jsonEngineSources.schemaEvents().includes('schema.users.organization.changed'));
     assert.ok(!jsonEngineSources.schemaEvents().includes('schema.administrators.changed'));
 });
@@ -276,4 +276,13 @@ test('stored user schemas attach only their explicit context metadata', async ()
     assert.equal(attachDefinition(record({...make(related),source:'administrators'}),jsonEngineSources.metadata),null);
     const relation = jsonEngineSources.metadata('organizations').relations[0];
     assert.deepEqual(relation,{key:'administrators',label:'Администраторы',source:'users',scope:'organization'});
+});
+
+test('selected System uses tenant dictionaries and cannot request foreign or global resources', () => {
+    const ctx = {principal:{...principal('system',['user.read','role.read','enterprise.read','enterprise.admin.manage']),activeEnterpriseId:A}};
+    assert.equal(jsonEngineSources.source('users',ctx).url, `/api/enterprises/${A}/users`);
+    assert.equal(jsonEngineSources.source('roles',ctx).url, `/api/enterprises/${A}/roles`);
+    assert.equal(jsonEngineSources.resolve('users',ctx).scope,'enterprise');
+    assert.equal(jsonEngineSources.source('users',{...ctx,organizationId:B}),null);
+    assert.equal(jsonEngineSources.source('organizations',ctx),null);
 });

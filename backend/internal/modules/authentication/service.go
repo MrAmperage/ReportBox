@@ -108,16 +108,19 @@ func (s *Service) ensureRole(tx *gorm.DB, eid *uuid.UUID, kind string) (Role, er
 }
 
 type Principal struct {
-	User        User      `json:"user"`
-	Role        Role      `json:"role"`
-	Permissions []string  `json:"permissions"`
-	SessionID   uuid.UUID `json:"sessionId"`
-	grants      map[string]bool
+	User                 User       `json:"user"`
+	Role                 Role       `json:"role"`
+	Permissions          []string   `json:"permissions"`
+	SessionID            uuid.UUID  `json:"sessionId"`
+	ActiveEnterpriseID   *uuid.UUID `json:"activeEnterpriseId"`
+	ActiveEnterpriseName string     `json:"activeEnterpriseName"`
+	grants               map[string]bool
 }
 
 func (p Principal) Has(code string) bool { return p.grants[code] }
 func (p Principal) AllowsEnterprise(id uuid.UUID, code string) bool {
-	return p.Role.Kind != kindSystem && p.User.EnterpriseID != nil && *p.User.EnterpriseID == id && p.Has(code)
+	eid := p.EffectiveEnterpriseID()
+	return eid != nil && *eid == id && p.Has(code)
 }
 func sameEnterprise(a, b *uuid.UUID) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
@@ -140,14 +143,14 @@ func (s *Service) resolve(tx *gorm.DB, hash string) (Principal, error) {
 		}
 		return Principal{}, err
 	}
-	p, err := s.principal(tx, session.UserID)
+	p, err := s.principal(tx, session.UserID, session.ActiveEnterpriseID, false)
 	if err != nil {
 		return Principal{}, err
 	}
 	p.SessionID = session.ID
 	return p, nil
 }
-func (s *Service) principal(tx *gorm.DB, uid uuid.UUID) (Principal, error) {
+func (s *Service) principal(tx *gorm.DB, uid uuid.UUID, selected *uuid.UUID, restore bool) (Principal, error) {
 	var u User
 	if err := tx.Where("id = ? AND is_active = true", uid).Take(&u).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -162,26 +165,43 @@ func (s *Service) principal(tx *gorm.DB, uid uuid.UUID) (Principal, error) {
 	if !sameEnterprise(u.EnterpriseID, r.EnterpriseID) || (u.EnterpriseID == nil) != (r.Kind == kindSystem) {
 		return Principal{}, ErrUnauthorized
 	}
-	if u.EnterpriseID != nil {
-		e, err := s.enterprises.WithTransaction(tx).GetByID(tx.Statement.Context, *u.EnterpriseID)
-		if errors.Is(err, enterprise.ErrNotFound) {
-			return Principal{}, ErrUnauthorized
+	p := Principal{User: u, Role: r, Permissions: []string{}, grants: map[string]bool{}}
+	effectiveRole := r
+	eid := u.EnterpriseID
+	if r.Kind == kindSystem {
+		if restore {
+			selected = u.SelectedEnterpriseID
 		}
-		if err != nil {
+		eid = selected
+	}
+	if eid != nil {
+		e, err := s.enterprises.WithTransaction(tx).GetByID(tx.Statement.Context, *eid)
+		if err != nil && !errors.Is(err, enterprise.ErrNotFound) {
 			return Principal{}, err
 		}
-		if !e.IsActive {
-			return Principal{}, ErrUnauthorized
+		if err != nil || !e.IsActive {
+			if r.Kind != kindSystem {
+				return Principal{}, ErrUnauthorized
+			}
+			// A removed or disabled selection never prevents System from entering the global area.
+		} else {
+			p.ActiveEnterpriseID = &e.ID
+			p.ActiveEnterpriseName = e.Name
+			if r.Kind == kindSystem {
+				effectiveRole = Role{}
+				if err := tx.Where("enterprise_id = ? AND kind = ?", e.ID, kindAdministrator).Take(&effectiveRole).Error; err != nil {
+					return Principal{}, err
+				}
+			}
 		}
 	}
 	var codes []string
-	if err := tx.Model(&Permission{}).Joins("JOIN auth_role_permissions rp ON rp.permission_id = auth_permissions.id").Where("rp.role_id = ?", r.ID).Order("auth_permissions.code").Pluck("auth_permissions.code", &codes).Error; err != nil {
+	if err := tx.Model(&Permission{}).Joins("JOIN auth_role_permissions rp ON rp.permission_id = auth_permissions.id").Where("rp.role_id = ?", effectiveRole.ID).Order("auth_permissions.code").Pluck("auth_permissions.code", &codes).Error; err != nil {
 		return Principal{}, err
 	}
-	p := Principal{User: u, Role: r, Permissions: []string{}, grants: map[string]bool{}}
 	for _, code := range codes {
 		d, ok := s.catalog[code]
-		if ok && d.Global == (r.Kind == kindSystem) {
+		if ok && d.Global == p.IsGlobal() {
 			p.grants[code] = true
 			p.Permissions = append(p.Permissions, code)
 		}
@@ -196,6 +216,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		if e != nil {
 			return e
 		}
+		if err := checkRequestContext(ctx, p); err != nil {
+			return err
+		}
 		now := time.Now().UTC()
 		return tx.Model(&Session{}).Where("id = ? AND last_activity_at < ?", p.SessionID, now.Add(-time.Minute)).Update("last_activity_at", now).Error
 	})
@@ -205,6 +228,9 @@ func (s *Service) withActor(ctx context.Context, token string, fn func(*gorm.DB,
 	return s.transaction(ctx, func(tx *gorm.DB) error {
 		p, err := s.resolve(tx, tokenHash(token))
 		if err != nil {
+			return err
+		}
+		if err := checkRequestContext(ctx, p); err != nil {
 			return err
 		}
 		now := time.Now().UTC()
@@ -254,7 +280,7 @@ func (s *Service) Login(ctx context.Context, login, password, ip, agent string) 
 	var p Principal
 	err = s.transaction(ctx, func(tx *gorm.DB) error {
 		var e error
-		p, e = s.principal(tx, u.ID)
+		p, e = s.principal(tx, u.ID, nil, true)
 		if e != nil {
 			return e
 		}
@@ -265,6 +291,9 @@ func (s *Service) Login(ctx context.Context, login, password, ip, agent string) 
 		}
 		now := time.Now().UTC()
 		session := Session{ID: uuid.New(), UserID: u.ID, TokenHash: digest, IPAddress: truncate(ip, 128), UserAgent: truncate(agent, 512), CreatedAt: now, LastActivityAt: now, ExpiresAt: now.Add(sessionLifetime)}
+		if p.Role.Kind == kindSystem {
+			session.ActiveEnterpriseID = p.ActiveEnterpriseID
+		}
 		if err := tx.Create(&session).Error; err != nil {
 			return err
 		}

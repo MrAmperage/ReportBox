@@ -18,8 +18,8 @@ type accessChange struct{ SessionID, UserID, RoleID, EnterpriseID uuid.UUID }
 
 func identity(p Principal) accessIdentity {
 	a := accessIdentity{SessionID: p.SessionID, UserID: p.User.ID, RoleID: p.Role.ID}
-	if p.User.EnterpriseID != nil {
-		a.EnterpriseID = *p.User.EnterpriseID
+	if eid := p.EffectiveEnterpriseID(); eid != nil {
+		a.EnterpriseID = *eid
 	}
 	return a
 }
@@ -80,7 +80,10 @@ func (s *Service) StreamPrincipal(ctx context.Context, r *http.Request) (Princip
 		}
 		var err error
 		p, err = s.resolve(tx, hash)
-		return err
+		if err != nil {
+			return err
+		}
+		return checkRequestContext(withExpectedContext(ctx, r.URL.Query().Get("context")), p)
 	})
 	return p, err
 }
