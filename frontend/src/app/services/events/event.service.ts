@@ -1,6 +1,6 @@
 import { Injectable, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Observable, Subject } from 'rxjs';
-import { EventConnectionState, ReportBoxEventMap } from './event.types';
+import { isPublicEventName, type EventConnectionState, type ReportBoxEventMap } from './event.types';
 
 type Channel = { subject: Subject<unknown>; listener: EventListener; count: number };
 
@@ -69,7 +69,7 @@ export class EventService implements OnDestroy {
     Subscribe<K extends keyof ReportBoxEventMap>(type: K): Observable<ReportBoxEventMap[K]>;
     Subscribe<T>(type: string): Observable<T>;
     Subscribe<T>(type: string): Observable<T> {
-        if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(type) || type === 'stream.ready') {
+        if (!isPublicEventName(type)) {
             throw new Error('Invalid or reserved event type');
         }
         return new Observable<T>(subscriber => {

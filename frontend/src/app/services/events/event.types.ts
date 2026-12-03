@@ -19,3 +19,9 @@ export type ReportBoxEventMap = {
     'role.deleted': EntityChanged;
     'auth.permissions.changed': EntityChanged;
 };
+
+/** Public notifications mirror the backend catalog; stream.ready is internal. */
+export function isPublicEventName(value: unknown): value is string {
+    return typeof value === 'string' && value.length <= 120 && value !== 'stream.ready' &&
+        /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$(?![\s\S])/.test(value);
+}

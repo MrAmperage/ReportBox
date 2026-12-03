@@ -1,3 +1,5 @@
+import { isEntityUUID } from '../../shared/validation/uuid';
+
 export type FieldType = 'string' | 'textarea' | 'timezone' | 'status' | 'datetime' | 'flag' | 'number' | 'textlist' | 'password' | 'reference' | 'multiselect';
 export interface FieldDefinition {
     key: string;
@@ -167,9 +169,7 @@ function validBlock(block: Block, d: Definition): boolean {
         return !block.relation && block.schemaId === undefined && Number.isInteger(block.columns) && block.columns >= 1 && block.columns <= 4 &&
             block.fields.length > 0 && validFields(block.fields, key => displayable(fieldDefinition(d, key)));
     }
-    return block.kind === 'relation' && block.fields.length === 0 && typeof block.schemaId === 'string' &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(block.schemaId) &&
-        block.schemaId !== '00000000-0000-0000-0000-000000000000' && d.relations.some(relation => relation.key === block.relation);
+    return block.kind === 'relation' && block.fields.length === 0 && isEntityUUID(block.schemaId) && d.relations.some(relation => relation.key === block.relation);
 }
 function validForm(s: DictionarySchema, d: Definition): boolean {
     return validFields(s.form, key => fieldDefinition(d, key)?.editable === true) &&

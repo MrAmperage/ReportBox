@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { Subject, firstValueFrom, timeout } from 'rxjs';
 import { EventService } from '../events/event.service';
 import { AUTH_MANAGED_REQUEST } from './authentication.context';
-import { contextKey, isSystemAccount, sameAccessScope } from './session-scope';
+import { canRefreshSessionAutomatically, contextKey, isSystemAccount, sameAccessScope } from './session-scope';
 import type { SessionWarning } from '../user-messages/api-error-message';
 import { AuthenticationPrincipal, AuthenticationState, LoginRequest } from './authentication.types';
 
@@ -21,6 +21,7 @@ export class AuthenticationService {
     private queue: Promise<unknown> = Promise.resolve();
     private initializing?: Promise<void>;
     private refreshing?: Promise<void>;
+    private refreshRequired = false;
     private readonly generation = signal(0);
     private readonly invalidated = new Subject<void>();
     private disposed = false;
@@ -46,10 +47,17 @@ export class AuthenticationService {
             void this.enqueue(() => this.readSession(true));
         };
         const storage = (event: StorageEvent) => { if (event.key === this.storageKey) external(); };
-        const visible = () => { if (document.visibilityState === 'visible' && this.status() !== 'initializing') void this.Refresh(); };
+        const automaticRefresh = (trigger: 'focus' | 'online') => {
+            const epoch = this.Epoch;
+            const allowed = () => !this.disposed && epoch === this.Epoch && canRefreshSessionAutomatically(this.status(), this.warning(), trigger);
+            if (allowed()) void this.refreshWhen(allowed);
+        };
+        const visible = () => { if (document.visibilityState === 'visible') automaticRefresh('focus'); };
+        const online = () => automaticRefresh('online');
         if (this.channel) this.channel.onmessage = external;
         else window.addEventListener('storage', storage);
         window.addEventListener('focus', visible);
+        window.addEventListener('online', online);
         document.addEventListener('visibilitychange', visible);
         this.destroy.onDestroy(() => {
             this.disposed = true;
@@ -58,6 +66,7 @@ export class AuthenticationService {
             this.channel?.close();
             window.removeEventListener('storage', storage);
             window.removeEventListener('focus', visible);
+            window.removeEventListener('online', online);
             document.removeEventListener('visibilitychange', visible);
         });
     }
@@ -116,12 +125,18 @@ export class AuthenticationService {
         if (!this.initializing) this.initializing = this.enqueue(() => this.readSession(false));
         return this.initializing;
     }
-    Refresh(): Promise<void> {
+    private refreshWhen(allowed?: () => boolean): Promise<void> {
+        // Explicit revalidation may join an already queued automatic refresh.
+        if (!allowed) this.refreshRequired = true;
         if (!this.refreshing) {
-            this.refreshing = this.enqueue(() => this.readSession(true)).finally(() => { this.refreshing = undefined; });
+            this.refreshing = this.enqueue(async () => {
+                // Recheck after queued login/logout/context changes, not only at event delivery.
+                if (!this.disposed && (this.refreshRequired || allowed?.())) await this.readSession(true);
+            }).finally(() => { this.refreshing = undefined; this.refreshRequired = false; });
         }
         return this.refreshing;
     }
+    Refresh(): Promise<void> { return this.refreshWhen(); }
     Login(request: LoginRequest): Promise<void> {
         return this.enqueue(async () => {
             this.invalidate('initializing');

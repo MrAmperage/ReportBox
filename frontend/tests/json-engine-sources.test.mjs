@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './support/typescript-imports.mjs';
 const { createJsonEngineSourceRegistry } = await import('../src/app/modules/json-engine/registry/source-registry.ts');
+const { tenantResource } = await import('../src/app/modules/enterprise/sources/enterprise-resource.ts');
 const { enterpriseSources } = await import('../src/app/modules/enterprise/sources/index.ts');
 const { authenticationSources } = await import('../src/app/modules/authentication/sources/index.ts');
 const jsonEngineSources = createJsonEngineSourceRegistry([...enterpriseSources, ...authenticationSources]);
@@ -118,8 +119,13 @@ test('registration fails for ambiguous keys and missing relation targets', () =>
     assert.throws(() => createJsonEngineSourceRegistry([{...def, resource:'enterprises/anything'},admin]), /Invalid dictionary source/);
     const unsafe = createJsonEngineSourceRegistry([{...def, resource:()=>'/api/enterprises/../auth'},admin]);
     assert.equal(unsafe.source('organizations', system('enterprise.read')), null);
+    for (const events of [['stream.ready'], ['bad-event.changed'], ['a.' + 'x'.repeat(119)], ['enterprise.created', 'enterprise.created']]) {
+        assert.throws(() => createJsonEngineSourceRegistry([{...def, events},admin]), /Invalid dictionary source/);
+    }
+    assert.throws(() => createJsonEngineSourceRegistry([{...def, key:'bad-key', schemaEvent:'schema.bad-key.changed', metadata:undefined, relations:[]}]), /Invalid schema event/);
     const custom = createJsonEngineSourceRegistry([{...def, metadata:undefined, relations:[], key:'other', schemaEvent:undefined, resource:()=>'/api/some-other-module/entities'}]);
     assert.equal(custom.source('other',system('enterprise.read')).url, '/api/some-other-module/entities');
+    assert.equal(tenantResource('users')('a/b'), '/api/enterprises/a%2Fb/users');
 });
 
 const context = (base, lookups = {}, parent = null, parentReady = false) => ({...base, lookups, parent, parentReady});

@@ -1,4 +1,5 @@
 import type { Type } from '@angular/core';
+import { isEntityUUID } from '../shared/validation/uuid';
 import type { NavigationNode, NavigationScope } from './navigation';
 
 export type NavigationItemType = 'group' | 'schema' | 'component';
@@ -14,9 +15,7 @@ export interface ComponentDefinition {
 }
 export const menuIcons = ['bank','team','safety-certificate','setting','appstore','folder','global','table'] as const;
 export const reservedRoutes = ['schema-designer','navigation-editor'] as const;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const slug = /^[a-z][a-z0-9-]{0,79}$/;
-const validId = (id: string | undefined | null): id is string => !!id && uuid.test(id) && id !== '00000000-0000-0000-0000-000000000000';
 export function createComponentRegistry(defs: readonly ComponentDefinition[]) {
     const entries = new Map<string, ComponentDefinition>();
     for (const d of defs) {
@@ -31,7 +30,7 @@ export type ComponentRegistry = ReturnType<typeof createComponentRegistry>;
 export function projectMenu(items: readonly NavigationItem[], registry: ComponentRegistry, loadSchema: () => Promise<Type<unknown>>): NavigationNode[] {
     const children = new Map<string | null, NavigationItem[]>(), ids = new Set<string>(), routes = new Set<string>(reservedRoutes);
     for (const item of items) {
-        if (!validId(item.id) || ids.has(item.id) || !item.title.trim() || !Number.isInteger(item.order) || !menuIcons.includes(item.icon as typeof menuIcons[number]) || !['global','enterprise'].includes(item.scope) || !Array.isArray(item.permissions)) continue;
+        if (!isEntityUUID(item.id) || ids.has(item.id) || !item.title.trim() || !Number.isInteger(item.order) || !menuIcons.includes(item.icon as typeof menuIcons[number]) || !['global','enterprise'].includes(item.scope) || !Array.isArray(item.permissions)) continue;
         ids.add(item.id); const siblings = children.get(item.parentId) ?? []; siblings.push(item); children.set(item.parentId,siblings);
     }
     function walk(parent: string | null, scope: NavigationScope | null, depth: number, ancestors: ReadonlySet<string>): NavigationNode[] {
@@ -47,7 +46,7 @@ export function projectMenu(items: readonly NavigationItem[], registry: Componen
             }
             const route = item.route;
             if (!route || !slug.test(route) || routes.has(route) || !item.permissions.length) continue;
-            if (item.type === 'schema' && validId(item.schemaId) && !item.componentKey) {
+            if (item.type === 'schema' && isEntityUUID(item.schemaId) && !item.componentKey) {
                 nodes.push({...base,kind:'section',route,loadComponent:loadSchema,componentInputs:{schemaId:item.schemaId}}); routes.add(route);
             } else if (item.type === 'component' && !item.schemaId) {
                 const component = registry.get(item.componentKey ?? '');
@@ -68,7 +67,7 @@ export function validMenu(items: readonly NavigationItem[], registry: ComponentR
     const byId = new Map<string,NavigationItem>(), routes = new Set<string>(reservedRoutes), grants = new Map(permissions.map(p=>[p.id,p.global]));
     const targets = new Map(schemas.map(s=>[s.id,s]));
     for (const i of items) {
-        if (!validId(i.id) || byId.has(i.id) || !i.title.trim() || i.title!==i.title.trim() || Array.from(i.title).length>200 || i.title.includes('\0') || !menuIcons.includes(i.icon as typeof menuIcons[number]) || !['global','enterprise'].includes(i.scope) || !Number.isInteger(i.order) || i.order<0 || i.order>100000 || !Array.isArray(i.permissions) || i.permissions.length>64 || new Set(i.permissions).size!==i.permissions.length || i.permissions.some(p=>grants.get(p)!==(i.scope==='global'))) return false;
+        if (!isEntityUUID(i.id) || byId.has(i.id) || !i.title.trim() || i.title!==i.title.trim() || Array.from(i.title).length>200 || i.title.includes('\0') || !menuIcons.includes(i.icon as typeof menuIcons[number]) || !['global','enterprise'].includes(i.scope) || !Number.isInteger(i.order) || i.order<0 || i.order>100000 || !Array.isArray(i.permissions) || i.permissions.length>64 || new Set(i.permissions).size!==i.permissions.length || i.permissions.some(p=>grants.get(p)!==(i.scope==='global'))) return false;
         byId.set(i.id,i);
         if (i.type==='group') { if (i.route || i.schemaId || i.componentKey) return false; continue; }
         if (!i.route || !slug.test(i.route) || routes.has(i.route) || !i.permissions.length) return false;

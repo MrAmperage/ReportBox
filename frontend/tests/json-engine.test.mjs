@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSchema,filterEntities,formatField,formForMode,draftText,draftList,normalizeDictionaryState} from '../src/app/modules/json-engine/schema.ts';
+import './support/typescript-imports.mjs';
+const {validateSchema,filterEntities,formatField,formForMode,draftText,draftList,normalizeDictionaryState} = await import('../src/app/modules/json-engine/schema.ts');
 const d={code:'organizations',fields:[{key:'name',type:'string',editable:true,required:true},{key:'isActive',type:'status'}],actions:[{key:'edit'}],relations:[{key:'administrators'}]};
 const schema=()=>({type:'dictionary',source:'organizations',title:'Организации',columns:[{field:'name',label:'Имя',width:200,sortable:true}],search:['name'],filters:['isActive'],profile:{titleField:'name',tabs:[{id:'main',label:'Основное',blocks:[{kind:'fields',label:'Сведения',columns:2,fields:[{field:'name',label:'Имя'}]}]}]},form:[{field:'name',label:'Имя'}],actions:['edit']});
 test('schema validation rejects unknown fields, missing required fields, invalid layout and actions',()=>{assert.equal(validateSchema(schema(),d),true);for(const edit of [s=>s.columns[0].field='passwordHash',s=>s.form=[],s=>s.columns[0].width=0,s=>s.actions=['delete'],s=>s.filters=['name'],s=>s.search=null,s=>s.profile.tabs=[]]){const s=schema();edit(s);assert.equal(validateSchema(s,d),false)}});
@@ -63,4 +64,22 @@ test('dictionary type and source are required and a relation selects a particula
  for(const change of [s=>delete s.type,s=>s.type='directory',s=>s.source='users']){const s=schema();change(s);assert.equal(validateSchema(s,d),false);}
  const s=schema();s.profile.tabs[0].blocks.push({kind:'relation',label:'Связь',fields:[],relation:'administrators',columns:0});
  assert.equal(validateSchema(s,d),false);s.profile.tabs[0].blocks.at(-1).schemaId='11111111-1111-4111-8111-111111111111';assert.equal(validateSchema(s,d),true);
+});
+
+test('dictionary sort preserves Russian numeric collation and deterministic ID tie-break', () => {
+    const rows = ['Машина 10','машина 2','Машина 02','Ель','Ёлка','Машина 1','Машина 2',null,2,10].map((name,i)=>({id:String(100-i),name}));
+    const schema = {columns:[{field:'name',sortable:true}],search:[],filters:[]};
+    for (const direction of [1,-1]) {
+        const previous = [...rows].sort((a,b)=>direction*((typeof a.name==='number'&&typeof b.name==='number'?a.name-b.name:String(a.name??'').localeCompare(String(b.name??''),'ru',{numeric:true}))||a.id.localeCompare(b.id)));
+        assert.deepEqual(filterEntities(rows,schema,'',{},'name',direction),previous);
+    }
+    assert.equal(rows[0].name,'Машина 10');
+});
+
+test('dictionary search trims input and ignores case', () => {
+    const schema = {columns: [], search: ['name'], filters: []};
+    const rows = [{id:'a',name:'Mr.Amperage'},{id:'b',name:'Разрез Северный'}];
+    assert.deepEqual(filterEntities(rows,schema,' AMP ',{},'',1).map(r=>r.id),['a']);
+    assert.deepEqual(filterEntities(rows,schema,'север',{},'',1).map(r=>r.id),['b']);
+    assert.deepEqual(filterEntities(rows,schema,'южный',{},'',1),[]);
 });

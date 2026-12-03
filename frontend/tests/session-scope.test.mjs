@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sameAccessScope, effectiveEnterpriseId, contextKey, isGlobal } from '../src/app/services/authentication/session-scope.ts';
+import { sameAccessScope, effectiveEnterpriseId, contextKey, isGlobal, canRefreshSessionAutomatically } from '../src/app/services/authentication/session-scope.ts';
 
 const principal = {
     sessionId: 'session-a',
@@ -36,4 +36,16 @@ test('System selection is part of the security scope, not the account identity',
     assert.equal(sameAccessScope(a,{...a,activeEnterpriseName:'Renamed'}),true);
     assert.equal(isGlobal({...a,activeEnterpriseId:null}),true);
     assert.equal(effectiveEnterpriseId({...principal,activeEnterpriseId:'foreign'}),principal.user.enterpriseId);
+});
+
+
+test('automatic recovery rechecks a session after network recovery but never undoes an unconfirmed logout', () => {
+    for (const trigger of ['focus', 'online']) {
+        assert.equal(canRefreshSessionAutomatically('initializing', null, trigger), false);
+        assert.equal(canRefreshSessionAutomatically('unavailable', 'logout_unconfirmed', trigger), false);
+        assert.equal(canRefreshSessionAutomatically('authenticated', null, trigger), true);
+        assert.equal(canRefreshSessionAutomatically('unavailable', 'session_check_failed', trigger), true);
+    }
+    assert.equal(canRefreshSessionAutomatically('anonymous', null, 'online'), false);
+    assert.equal(canRefreshSessionAutomatically('anonymous', null, 'focus'), true);
 });

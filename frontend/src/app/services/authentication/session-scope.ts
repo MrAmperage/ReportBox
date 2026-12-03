@@ -1,4 +1,5 @@
-import type { AuthenticationPrincipal } from './authentication.types';
+import type { AuthenticationPrincipal, AuthenticationState } from './authentication.types';
+import type { SessionWarning } from '../user-messages/api-error-message';
 
 /** Never infer tenant membership from System's account identity. */
 export function isSystemAccount(p: AuthenticationPrincipal): boolean {
@@ -26,4 +27,10 @@ export function sameAccessScope(a: AuthenticationPrincipal | null, b: Authentica
     const left = new Set(a.permissions);
     const right = new Set(b.permissions);
     return left.size === right.size && [...left].every(code => right.has(code));
+}
+
+/** Automatic recovery must not undo an unconfirmed logout or interrupt initialization. */
+export function canRefreshSessionAutomatically(state: AuthenticationState, warning: SessionWarning, trigger: 'focus' | 'online'): boolean {
+    if (state === 'initializing' || warning === 'logout_unconfirmed') return false;
+    return trigger === 'focus' || state === 'authenticated' || (state === 'unavailable' && warning === 'session_check_failed');
 }

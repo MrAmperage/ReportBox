@@ -25,6 +25,9 @@ test('all credential forms share Unicode and byte limits, safe messages and exac
     }
     assert.equal(newPasswordValidationMessage('1234', '1235'), 'Пароли не совпадают.');
     assert.equal(loginValid(' Mr.Amperage '), true);
+    assert.equal(loginValid('MR.AMPERAGE'), true);
+    assert.equal(loginValid('Mr.Аmperage'), false);
+    assert.equal(passwordValidationMessage(' абв'), '');
     assert.equal(loginValid('абв'), false);
     assert.equal(loginValid('a'.repeat(101)), false);
 });

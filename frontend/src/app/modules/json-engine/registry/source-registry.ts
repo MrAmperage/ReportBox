@@ -2,9 +2,10 @@ import type { DataStoreSource } from '../../../services/data-store/data-store';
 import { effectiveEnterpriseId, isGlobal } from '../../../services/authentication/session-scope';
 import type { JsonEngineSourceDefinition, JsonEngineSourceContext, JsonEngineRequest } from './source.types';
 
+import { isEntityUUID } from '../../../shared/validation/uuid';
+import { isPublicEventName } from '../../../services/events/event.types';
+
 const keyPattern = /^[a-z][a-z0-9-]*$/;
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const validId = (id: string | null | undefined): id is string => !!id && uuidPattern.test(id) && id !== '00000000-0000-0000-0000-000000000000';
 export function permitted(context: JsonEngineSourceContext, permissions: readonly string[]): boolean {
     const p = context.principal;
     return !!p?.user.isActive && p.user.enterpriseId === p.role.enterpriseId && permissions.every(code => p.permissions.includes(code));
@@ -20,12 +21,12 @@ function accessOrganization(def: JsonEngineSourceDefinition, context: JsonEngine
             organizationId = null;
             break;
         case 'organization':
-            if (!system || !validId(context.organizationId)) return undefined;
+            if (!system || !isEntityUUID(context.organizationId)) return undefined;
             organizationId = context.organizationId;
             break;
         case 'enterprise': {
             const eid = effectiveEnterpriseId(p);
-            if (!validId(eid) || (context.organizationId !== undefined && context.organizationId !== eid)) return undefined;
+            if (!isEntityUUID(eid) || (context.organizationId !== undefined && context.organizationId !== eid)) return undefined;
             organizationId = eid;
             break;
         }
@@ -47,7 +48,7 @@ function resourceURL(def: JsonEngineSourceDefinition, context: JsonEngineSourceC
 export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineSourceDefinition[]) {
     const byKey = new Map<string, JsonEngineSourceDefinition>();
     const validate = (def: JsonEngineSourceDefinition, alternate = false) => {
-        if (!keyPattern.test(def.key) || !def.name.trim() || !def.permission || typeof def.resource !== 'function' || !def.events.length || new Set(def.events).size !== def.events.length || !['global', 'enterprise', 'organization'].includes(def.scope) || (alternate && (def.scope !== 'organization' || !!def.organization))) throw new Error(`Invalid dictionary source: ${def.key}`);
+        if (!keyPattern.test(def.key) || !def.name.trim() || !def.permission || typeof def.resource !== 'function' || !def.events.length || !def.events.every(isPublicEventName) || new Set(def.events).size !== def.events.length || !['global', 'enterprise', 'organization'].includes(def.scope) || (alternate && (def.scope !== 'organization' || !!def.organization))) throw new Error(`Invalid dictionary source: ${def.key}`);
         const actions = new Set<string>();
         for (const action of def.actions) {
             if (!keyPattern.test(action.key) || actions.has(action.key) || (action.suffix !== undefined && !keyPattern.test(action.suffix))) throw new Error(`Invalid dictionary action: ${def.key}/${action.key}`);
@@ -58,7 +59,7 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
             if (!keyPattern.test(relation.key) || relations.has(relation.key)) throw new Error(`Invalid dictionary relation: ${def.key}/${relation.key}`);
             relations.add(relation.key);
         }
-        if (def.schemaEvent && def.schemaEvent !== `schema.${def.key}${alternate ? '.organization' : ''}.changed`) throw new Error(`Invalid schema event: ${def.key}`);
+        if (def.schemaEvent !== undefined && (!/^[a-z][a-z0-9]*$/.test(def.key) || !isPublicEventName(def.schemaEvent) || def.schemaEvent !== `schema.${def.key}${alternate ? '.organization' : ''}.changed`)) throw new Error(`Invalid schema event: ${def.key}`);
         if (def.metadata && (!def.schemaEvent || def.lookupOnly || def.metadata.code !== def.key || def.metadata.name !== def.name || def.metadata.scope !== (alternate ? 'organization' : undefined) ||
             new Set(def.metadata.fields.map(f=>f.key)).size !== def.metadata.fields.length ||
             def.metadata.actions.some(a=>!def.actions.some(v=>v.key===a.key)) ||
@@ -93,7 +94,7 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
         const def = resolve(key, context);
         if (!def) return null;
         const url = resourceURL(def, context);
-        if (!url || (itemId !== undefined && (!def.entityReads || !validId(itemId)))) return null;
+        if (!url || (itemId !== undefined && (!def.entityReads || !isEntityUUID(itemId)))) return null;
         const scope = def.scope === 'organization' ? { enterpriseId: context.organizationId } : {};
         return itemId === undefined
             ? { url, events: def.events, ...scope, ...(def.entityReads ? { entityReads: true } : {}), ...(def.order ? { order: def.order } : {}) }
@@ -108,7 +109,7 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
         source,
         schemaEvents: (): DataStoreSource['events'] => [...new Set(allContexts().flatMap(def => def.schemaEvent ? [def.schemaEvent] : []))],
         relation(key: string, relationKey: string, context: JsonEngineSourceContext, itemId: string): { key: string; context: JsonEngineSourceContext } | null {
-            if (!validId(itemId) || !source(key, context)) return null;
+            if (!isEntityUUID(itemId) || !source(key, context)) return null;
             const relation = resolve(key, context)?.relations.find(r => r.key === relationKey);
             if (!relation) return null;
             const relatedContext = relation.context(context, itemId);
@@ -119,7 +120,7 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
             const def = resolve(key, context), action = def?.actions.find(a => a.key === actionKey);
             if (!def || !action || def.lookupOnly) return null;
             const url = resourceURL(def, context);
-            if (!url || (action.target === 'item' ? !validId(itemId) : itemId !== undefined)) return null;
+            if (!url || (action.target === 'item' ? !isEntityUUID(itemId) : itemId !== undefined)) return null;
             const required = typeof action.permissions === 'function' ? action.permissions(body) : action.permissions;
             if (!required || !permitted(context, required)) return null;
             const target = action.target === 'item' ? `${url}/${encodeURIComponent(itemId!)}` : url;
