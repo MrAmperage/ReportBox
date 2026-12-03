@@ -132,7 +132,7 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	call := func(method, path, token string, body any, csrf bool, status int, out any) {
+	call := func(method, path, token string, body any, csrf bool, status int, out any, expected ...string) {
 		t.Helper()
 		var payload []byte
 		if body != nil {
@@ -143,6 +143,9 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 			}
 		}
 		req := httptest.NewRequest(method, "http://reportbox.test"+path, bytes.NewReader(payload)).WithContext(ctx)
+		if len(expected) > 0 {
+			req.Header.Set("X-ReportBox-Context", expected[0])
+		}
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -304,6 +307,106 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	call(http.MethodGet, "/api/navigation/items", deniedToken, nil, false, 200, &menu)
 	if len(menu) != 0 {
 		t.Fatal("menu access leaked")
+	}
+	// Context is persisted on the account and scoped per authenticated session.
+	const contextPath = "/api/auth/organization-context"
+	orgB, err := auth.CreateEnterprise(ctx, system, enterprise.Details{Name: "B", Timezone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSystem, original, err := auth.Login(ctx, "System", "system long test secret", "test-other-system", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options []authentication.OrganizationContextOption
+	call(http.MethodGet, contextPath, system, nil, false, 200, &options, "system")
+	if len(options) != 2 {
+		t.Fatal("missing active organizations")
+	}
+	selectOrg := func(id *uuid.UUID) map[string]any { return map[string]any{"enterpriseId": id} }
+	call(http.MethodGet, contextPath, adminToken, nil, false, 403, nil)
+	call(http.MethodPut, contextPath, adminToken, selectOrg(&orgB.ID), true, 403, nil)
+	call(http.MethodPut, contextPath, system, selectOrg(&org.ID), false, 403, nil)
+	call(http.MethodPut, contextPath, system, map[string]any{}, true, 400, nil)
+	missing := uuid.New()
+	call(http.MethodPut, contextPath, system, selectOrg(&missing), true, 403, nil)
+	watch := func(key string) (<-chan struct{}, func()) {
+		req := httptest.NewRequest(http.MethodGet, "http://reportbox.test/api/events?context="+key, nil)
+		req.AddCookie(&http.Cookie{Name: "reportbox_session", Value: system})
+		_, done, stop, err := auth.WatchRequest(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done, stop
+	}
+	assertClosed := func(done <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+		default:
+			t.Fatal("old SSE stream still authorized")
+		}
+	}
+	globalDone, stopGlobal := watch("system")
+	defer stopGlobal()
+	var selected authentication.Principal
+	call(http.MethodPut, contextPath, system, selectOrg(&org.ID), true, 200, &selected, "system")
+	assertClosed(globalDone)
+	if selected.User.ID != original.User.ID || selected.User.EnterpriseID != nil || selected.Role.ID != original.Role.ID || selected.ActiveEnterpriseID == nil || *selected.ActiveEnterpriseID != org.ID {
+		t.Fatal("account identity or selected scope changed incorrectly")
+	}
+	actual, err := auth.Authenticate(ctx, system)
+	if err != nil || !actual.Has("user.read") || actual.Has("schema.manage") {
+		t.Fatal("incorrect effective rights", err)
+	}
+	currentOther, err := auth.Authenticate(ctx, otherSystem)
+	if err != nil || !currentOther.IsGlobal() {
+		t.Fatal("other session context unexpectedly changed", err)
+	}
+	_, restored, err := auth.Login(ctx, "System", "system long test secret", "test-restored-system", "test")
+	if err != nil || restored.ActiveEnterpriseID == nil || *restored.ActiveEnterpriseID != org.ID {
+		t.Fatal("login did not restore saved selection", err)
+	}
+	keyA, keyB := org.ID.String(), orgB.ID.String()
+	call(http.MethodGet, base, system, nil, false, 403, nil, keyA)
+	call(http.MethodGet, path, system, nil, false, 403, nil, keyA)
+	call(http.MethodGet, adminPath, system, nil, false, 403, nil, keyA)
+	call(http.MethodGet, usersPath, system, nil, false, 200, nil, keyA)
+	call(http.MethodGet, usersPath, system, nil, false, 409, nil, "system")
+	call(http.MethodGet, usersPath, system, nil, false, 409, nil)
+	call(http.MethodGet, "/api/enterprises", system, nil, false, 403, nil, keyA)
+	call(http.MethodGet, "/api/enterprises/"+keyA+"/users", system, nil, false, 200, nil, keyA)
+	call(http.MethodGet, "/api/enterprises/"+keyB+"/users", system, nil, false, 403, nil, keyA)
+	call(http.MethodGet, "/api/navigation/config", system, nil, false, 403, nil, keyA)
+	call(http.MethodGet, "/api/navigation/items", system, nil, false, 200, &menu, keyA)
+	if len(menu) != 1 || menu[0].ID != item.ID {
+		t.Fatal("selected System does not see tenant menu")
+	}
+	aDone, stopA := watch(keyA)
+	defer stopA()
+	call(http.MethodPut, contextPath, system, selectOrg(&orgB.ID), true, 200, &selected, keyA)
+	assertClosed(aDone)
+	call(http.MethodGet, usersPath, system, nil, false, 409, nil, keyA)
+	call(http.MethodGet, "/api/enterprises/"+keyA+"/users", system, nil, false, 403, nil, keyB)
+	bDone, stopB := watch(keyB)
+	defer stopB()
+	if _, err := auth.SetEnterpriseActive(ctx, otherSystem, orgB.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	assertClosed(bDone)
+	actual, err = auth.Authenticate(ctx, system)
+	if err != nil || !actual.IsGlobal() {
+		t.Fatal("disabled organization did not reset context", err)
+	}
+	_, restored, err = auth.Login(ctx, "System", "system long test secret", "test-after-disable", "test")
+	if err != nil || !restored.IsGlobal() {
+		t.Fatal("disabled organization remained saved", err)
+	}
+	call(http.MethodPut, contextPath, system, selectOrg(&orgB.ID), true, 403, nil, "system")
+	call(http.MethodPut, contextPath, system, selectOrg(&org.ID), true, 200, nil, "system")
+	call(http.MethodPut, contextPath, system, selectOrg(nil), true, 200, &selected, keyA)
+	if selected.ActiveEnterpriseID != nil {
+		t.Fatal("global selection not saved")
 	}
 	call(http.MethodDelete, usersPath, system, nil, true, 409, nil)
 	call(http.MethodDelete, base+"/"+another.ID.String(), system, nil, true, 200, nil)

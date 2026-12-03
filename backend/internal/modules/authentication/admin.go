@@ -149,7 +149,7 @@ func requireTenant(p Principal, eid uuid.UUID, code string) error {
 	return nil
 }
 func requireGlobal(p Principal, code string) error {
-	if p.Role.Kind != kindSystem || !p.Has(code) {
+	if !p.IsGlobal() || !p.Has(code) {
 		return ErrForbidden
 	}
 	return nil
@@ -310,7 +310,7 @@ func (s *Service) ListUsers(ctx context.Context, token string, eid uuid.UUID, li
 	out := []User{}
 	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
 		q := tx.Where("enterprise_id = ?", eid)
-		if p.Role.Kind == kindSystem {
+		if p.IsGlobal() {
 			if err := requireGlobal(p, "enterprise.admin.manage"); err != nil {
 				return err
 			}
@@ -326,7 +326,7 @@ func (s *Service) ListUsers(ctx context.Context, token string, eid uuid.UUID, li
 	return out, err
 }
 func (s *Service) targetRole(tx *gorm.DB, p Principal, eid, id uuid.UUID, code string) (Role, error) {
-	if p.Role.Kind == kindSystem {
+	if p.IsGlobal() {
 		if err := requireGlobal(p, "enterprise.admin.manage"); err != nil {
 			return Role{}, err
 		}
@@ -353,7 +353,7 @@ func (s *Service) manageableUser(tx *gorm.DB, p Principal, eid, id uuid.UUID, co
 	if p.User.ID == id {
 		return User{}, ErrForbidden
 	}
-	if p.Role.Kind == kindSystem {
+	if p.IsGlobal() {
 		if err := requireGlobal(p, "enterprise.admin.manage"); err != nil {
 			return User{}, err
 		}
@@ -368,7 +368,7 @@ func (s *Service) manageableUser(tx *gorm.DB, p Principal, eid, id uuid.UUID, co
 	if err != nil {
 		return User{}, err
 	}
-	if p.Role.Kind == kindSystem {
+	if p.IsGlobal() {
 		if r.Kind != kindAdministrator {
 			return User{}, ErrForbidden
 		}
@@ -386,7 +386,7 @@ func (s *Service) CreateUser(ctx context.Context, token string, eid uuid.UUID, d
 	if err != nil {
 		return User{}, err
 	}
-	if p.Role.Kind == kindSystem {
+	if p.IsGlobal() {
 		err = requireGlobal(p, "enterprise.admin.manage")
 	} else {
 		err = requireTenant(p, eid, "user.create")
@@ -405,7 +405,7 @@ func (s *Service) CreateUser(ctx context.Context, token string, eid uuid.UUID, d
 	var out User
 	var administrator bool
 	err = s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
-		administrator = p.Role.Kind == kindSystem
+		administrator = p.IsGlobal()
 		r, err := s.targetRole(tx, p, eid, v.RoleID, "user.create")
 		if err != nil {
 			return err
@@ -433,7 +433,7 @@ func (s *Service) UpdateUser(ctx context.Context, token string, eid, id uuid.UUI
 	var out User
 	var administrator bool
 	err = s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
-		administrator = p.Role.Kind == kindSystem
+		administrator = p.IsGlobal()
 		u, err := s.manageableUser(tx, p, eid, id, "user.update")
 		if err != nil {
 			return err
@@ -460,7 +460,7 @@ func (s *Service) UpdateUser(ctx context.Context, token string, eid, id uuid.UUI
 func (s *Service) SetUserActive(ctx context.Context, token string, eid, id uuid.UUID, active bool) error {
 	var administrator bool
 	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
-		administrator = p.Role.Kind == kindSystem
+		administrator = p.IsGlobal()
 		u, err := s.manageableUser(tx, p, eid, id, "user.deactivate")
 		if err != nil {
 			return err
@@ -486,7 +486,7 @@ func (s *Service) ResetPassword(ctx context.Context, token string, eid, id uuid.
 	if err != nil {
 		return err
 	}
-	if p.Role.Kind == kindSystem {
+	if p.IsGlobal() {
 		err = requireGlobal(p, "enterprise.admin.manage")
 	} else {
 		err = requireTenant(p, eid, "user.password.reset")
@@ -598,6 +598,12 @@ func (s *Service) SetEnterpriseActive(ctx context.Context, token string, id uuid
 			return err
 		}
 		if !active {
+			if err := tx.Model(&User{}).Where("selected_enterprise_id = ?", id).Update("selected_enterprise_id", nil).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&Session{}).Where("active_enterprise_id = ?", id).Update("active_enterprise_id", nil).Error; err != nil {
+				return err
+			}
 			return revoke(tx, "user_id IN (SELECT id FROM auth_users WHERE enterprise_id = ?)", id)
 		}
 		return nil
@@ -634,7 +640,7 @@ func (s *Service) GetUser(ctx context.Context, token string, eid, id uuid.UUID) 
 	var out User
 	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
 		q := tx.Where("enterprise_id = ? AND id = ?", eid, id)
-		if p.Role.Kind == kindSystem {
+		if p.IsGlobal() {
 			if err := requireGlobal(p, "enterprise.admin.manage"); err != nil {
 				return err
 			}

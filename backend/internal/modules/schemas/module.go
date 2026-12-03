@@ -62,10 +62,10 @@ func routes(s *service) httpserver.Routes { return httpserver.Routes{Register: s
 var Module = fx.Module("schemas", fx.Provide(newService), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
 
 func system(p authentication.Principal) bool {
-	return p.Role.Kind == "system" && p.User.EnterpriseID == nil
+	return p.IsGlobal()
 }
 func canReadSource(p authentication.Principal, d sourcePolicy) bool {
-	return d.allowsRead(system(p), p.Role.Kind != "system" && p.User.EnterpriseID != nil, p.Has(manage), p.Has(d.Permission))
+	return d.allowsRead(system(p), p.EffectiveEnterpriseID() != nil, p.Has(manage), p.Has(d.Permission))
 }
 func (s *service) register(r chi.Router) {
 	r.Group(func(r chi.Router) {

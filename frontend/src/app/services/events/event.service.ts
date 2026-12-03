@@ -20,6 +20,7 @@ export class EventService implements OnDestroy {
     private probe?: AbortController;
     private retryDelay = 3000;
     private generation = 0;
+    private accessContext?: string;
 
     readonly ConnectionState$ = this.state.asObservable();
     /** Every stream.ready, including the first. Reload REST state. */
@@ -28,8 +29,9 @@ export class EventService implements OnDestroy {
     readonly ResyncRequired$ = this.resyncRequired.asObservable();
 
     /** Call after successful login or restoring an authenticated session. */
-    Connect(): void {
+    Connect(context?: string): void {
         if (this.enabled || this.destroyed || this.resetting) return;
+        this.accessContext = context;
         this.enabled = true;
         this.wasReady = false;
         this.retryDelay = 3000;
@@ -116,7 +118,7 @@ export class EventService implements OnDestroy {
         const generation = this.generation;
         this.state.next(this.wasReady ? 'reconnecting' : 'connecting');
         if (!this.enabled || this.source || generation !== this.generation) return;
-        const source = new EventSource('/api/events');
+        const source = new EventSource(this.accessContext ? `/api/events?context=${encodeURIComponent(this.accessContext)}` : '/api/events');
         this.source = source;
         for (const [type, channel] of this.channels) source.addEventListener(type, channel.listener);
         source.addEventListener('stream.ready', () => {

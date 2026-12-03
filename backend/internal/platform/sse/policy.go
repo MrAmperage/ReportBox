@@ -28,9 +28,9 @@ type audience struct {
 }
 
 func audienceFor(p authentication.Principal) audience {
-	a := audience{userID: p.User.ID.String(), system: p.Role.Kind == "system", grants: map[string]bool{}}
-	if p.User.EnterpriseID != nil {
-		a.enterpriseID = p.User.EnterpriseID.String()
+	a := audience{userID: p.User.ID.String(), system: p.IsGlobal(), grants: map[string]bool{}}
+	if eid := p.EffectiveEnterpriseID(); eid != nil {
+		a.enterpriseID = eid.String()
 	}
 	for _, c := range p.Permissions {
 		if p.Has(c) {

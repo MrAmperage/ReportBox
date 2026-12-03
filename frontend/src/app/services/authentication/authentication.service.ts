@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { Subject, firstValueFrom, timeout } from 'rxjs';
 import { EventService } from '../events/event.service';
 import { AUTH_MANAGED_REQUEST } from './authentication.context';
-import { sameAccessScope } from './session-scope';
+import { contextKey, isSystemAccount, sameAccessScope } from './session-scope';
 import type { SessionWarning } from '../user-messages/api-error-message';
 import { AuthenticationPrincipal, AuthenticationState, LoginRequest } from './authentication.types';
 
@@ -37,7 +37,7 @@ export class AuthenticationService {
     constructor() {
         this.events.Ready$.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => void this.Refresh());
         this.events.ConnectionState$.pipe(takeUntilDestroyed(this.destroy)).subscribe(state => {
-            if (state === 'unauthorized') void this.Refresh();
+            if (state === 'unauthorized' || (state === 'reconnecting' && this.current()?.role.kind === 'system')) void this.Refresh();
         });
         const external = () => {
             if (this.disposed) return;
@@ -92,7 +92,7 @@ export class AuthenticationService {
         this.current.set(principal);
         this.warning.set(null);
         this.status.set('authenticated');
-        this.events.Connect();
+        this.events.Connect(contextKey(principal));
     }
     private async readSession(redirect: boolean): Promise<void> {
         const epoch = this.generation();
@@ -177,6 +177,28 @@ export class AuthenticationService {
                 }
             } catch (error) {
                 if (requestedEpoch === this.Epoch && !this.disposed && error instanceof HttpErrorResponse && error.status === 401) await this.readSession(true);
+                throw error;
+            }
+        });
+    }
+    /** The server saves both this session's context and the preference for later logins. */
+    SetOrganizationContext(enterpriseId: string | null): Promise<void> {
+        const requestedEpoch = this.Epoch;
+        return this.enqueue(async () => {
+            const previous = this.current();
+            if (this.disposed || requestedEpoch !== this.Epoch || !this.IsAuthenticated() || !previous || !isSystemAccount(previous)) throw new Error('Authentication scope changed');
+            try {
+                const next = await firstValueFrom(this.http.put<AuthenticationPrincipal>('/api/auth/organization-context', {enterpriseId}, {
+                    context: this.context(), headers: {'X-ReportBox-Context': contextKey(previous)},
+                }).pipe(timeout(15000)));
+                if (requestedEpoch !== this.Epoch || this.disposed) return;
+                const changed = !sameAccessScope(previous, next);
+                this.apply(next);
+                this.announce();
+                if (changed) void this.router.navigateByUrl('/', {replaceUrl:true});
+            } catch (error) {
+                // A timeout may happen after a committed save. Reconcile with the server; never replay.
+                if (requestedEpoch === this.Epoch && !this.disposed) await this.readSession(true);
                 throw error;
             }
         });

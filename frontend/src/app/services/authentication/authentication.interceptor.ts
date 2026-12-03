@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { catchError, defer, takeUntil, throwError } from 'rxjs';
 import { AUTH_MANAGED_REQUEST } from './authentication.context';
 import { AuthenticationService } from './authentication.service';
+import { contextKey } from './session-scope';
 
 function isLocalAPI(url: string): boolean {
     try {
@@ -25,10 +26,13 @@ export const AuthenticationInterceptor: HttpInterceptorFn = (request, next) => {
         if (epoch !== auth.Epoch || (!publicStatus && !auth.IsAuthenticated())) {
             return throwError(() => new HttpErrorResponse({ status: 401, statusText: 'No active authentication scope' }));
         }
-        return next(request).pipe(
+        const principal = auth.Principal();
+        const scoped = principal ? request.clone({setHeaders: {'X-ReportBox-Context': contextKey(principal)}}) : request;
+        return next(scoped).pipe(
             takeUntil(auth.SessionInvalidated$),
             catchError(error => {
                 if (error instanceof HttpErrorResponse && error.status === 401) auth.Unauthorized(epoch);
+                else if (error instanceof HttpErrorResponse && error.status === 409 && principal?.role.kind === 'system' && epoch === auth.Epoch) void auth.Refresh();
                 return throwError(() => error);
             }),
         );

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateNavigation, visibleNavigation, findSection, firstSection, flattenSections } from '../src/app/navigation/navigation.ts';
+import './support/typescript-imports.mjs';
+const { validateNavigation, visibleNavigation, findSection, firstSection, flattenSections } = await import('../src/app/navigation/navigation.ts');
 
 const section = (id, scope, permissions, order = 10, extra = {}) => ({ kind: 'section', id, route: id, title: id, icon: 'bank', order, scope, permissions, ...extra });
 const enterprises = section('enterprises', 'global', ['enterprise.read']);
@@ -66,4 +67,12 @@ test('Registration rejects duplicate IDs/routes and invalid or unprotected secti
     for (const bad of [[users, users], [users, section('duplicate', 'enterprise', ['user.read'], 1, { route: 'users' })], [section('bad', 'global', [])], [section('bad', 'global', ['enterprise.read'], 1, { route: '../login' })]]) {
         assert.throws(() => validateNavigation(bad));
     }
+});
+
+test('System in a selected organization sees tenant sections without changing account identity', () => {
+    const p = {...principal('system', ['enterprise.read','user.read','role.read']), activeEnterpriseId:'tenant-a'};
+    assert.deepEqual(ids(visibleNavigation(registry,p)), ['users','roles']);
+    assert.equal(p.user.enterpriseId,null);
+    assert.equal(p.role.kind,'system');
+    assert.deepEqual(ids(visibleNavigation(registry,{...p,activeEnterpriseId:null})), ['enterprises']);
 });
