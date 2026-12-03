@@ -39,8 +39,6 @@ h3 {
 }
 
 .muted {
-    color: var(--reportbox-muted);
-    font-size: var(--reportbox-font-xs);
     margin-bottom: var(--reportbox-space-1);
 }
 

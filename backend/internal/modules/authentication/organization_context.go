@@ -84,7 +84,7 @@ type OrganizationContextOption struct {
 // This profile-only endpoint does not grant access to the global enterprise API.
 func (s *Service) OrganizationContexts(ctx context.Context, token string) ([]OrganizationContextOption, error) {
 	out := []OrganizationContextOption{}
-	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+	err := s.withReader(ctx, token, func(tx *gorm.DB, p Principal) error {
 		if !p.IsSystemAccount() {
 			return ErrForbidden
 		}
@@ -149,7 +149,7 @@ func (s *Service) registerOrganizationContextRoutes(r chi.Router) {
 			}
 			var id *uuid.UUID
 			if err := decode(w, r, &d); err != nil || len(d.EnterpriseID) == 0 || json.Unmarshal(d.EnterpriseID, &id) != nil {
-				writeError(w, ErrInvalid)
+				WriteHTTPError(w, ErrInvalid)
 				return
 			}
 			ctx := withExpectedContext(r.Context(), r.Header.Get(contextHeader))

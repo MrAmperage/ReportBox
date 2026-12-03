@@ -1,3 +1,4 @@
+import { ResourceErrorComponent } from '../../shared/resource-error/resource-error.component';
 import { provideJsonEngineSourceRegistry, provideJsonEngineSources } from '../../modules/json-engine/registry/source.providers';
 import { enterpriseSources } from '../../modules/enterprise/sources';
 import { authenticationSources } from '../../modules/authentication/sources';
@@ -10,8 +11,6 @@ import { ActivatedRoute } from '@angular/router';
 import { map } from 'rxjs';
 import { NzLayoutModule } from 'ng-zorro-antd/layout';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
-import { NzAlertModule } from 'ng-zorro-antd/alert';
-import { NzButtonModule } from 'ng-zorro-antd/button';
 import { AuthenticationService } from '../../services/authentication/authentication.service';
 import { findSection, firstSection, visibleNavigation } from '../../navigation/navigation';
 import { NAVIGATION } from '../../navigation/navigation.registry';
@@ -24,7 +23,7 @@ import { WorkspaceSectionComponent } from './workspace-section.component';
 const loadSchema = () => import('../../modules/json-engine/json-engine.component').then(m=>m.JsonEngineComponent);
 @Component({
     standalone: true, selector: 'app-session-workspace', providers: [DataStoreRegistry, provideJsonEngineSourceRegistry(), provideJsonEngineSources(enterpriseSources), provideJsonEngineSources(authenticationSources)],
-    imports: [NzLayoutModule,NzSpinModule,NzAlertModule,NzButtonModule,WorkspaceHeaderComponent,WorkspaceSidebarComponent,WorkspaceSectionComponent],
+    imports: [ResourceErrorComponent, NzLayoutModule,NzSpinModule,WorkspaceHeaderComponent,WorkspaceSidebarComponent,WorkspaceSectionComponent],
     changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './shell.component.html', styleUrl: './shell.component.css',
 })
 export class SessionWorkspaceComponent {

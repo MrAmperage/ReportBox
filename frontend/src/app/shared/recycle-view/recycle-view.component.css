@@ -81,11 +81,6 @@
     text-decoration: underline;
 }
 
-.secondary {
-    font-size: var(--reportbox-font-xs);
-    color: var(--reportbox-muted);
-}
-
 .actions,.actions-heading {
     text-align: right;
 }

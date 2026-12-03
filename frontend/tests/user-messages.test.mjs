@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apiErrorMessage, sessionWarningMessage } from '../src/app/services/user-messages/api-error-message.ts';
-import { loginValidationMessage } from '../src/app/services/authentication/login-validation.ts';
+import { loginValidationMessage, loginValid, newPasswordValidationMessage, passwordValidationMessage } from '../src/app/services/authentication/login-validation.ts';
 
 test('missing login and password have distinct actionable messages', () => {
     assert.equal(loginValidationMessage(' ', ''), 'Введите логин и пароль.');
@@ -11,15 +11,22 @@ test('missing login and password have distinct actionable messages', () => {
     assert.equal(loginValidationMessage(' system ', '1234'), '');
     assert.equal(loginValidationMessage(' Mr.Amperage ', '1234'), '');
 });
-test('password length is checked in Unicode code points and UTF-8 bytes but copy is human-readable', () => {
-    assert.equal(loginValidationMessage('system', '123'), 'Пароль слишком короткий. Введите не менее 4 символов.');
-    assert.equal(loginValidationMessage('system', '😀😀😀'), 'Пароль слишком короткий. Введите не менее 4 символов.');
-    assert.equal(loginValidationMessage('system', '😀😀😀😀'), '');
-    assert.equal(loginValidationMessage('system', 'x'.repeat(1024)), '');
-    assert.equal(loginValidationMessage('system', '😀'.repeat(256)), '');
-    assert.equal(loginValidationMessage('system', 'x'.repeat(1025)), 'Пароль слишком длинный. Проверьте введённый пароль.');
-    assert.equal(loginValidationMessage('system', '😀'.repeat(257)), 'Пароль слишком длинный. Проверьте введённый пароль.');
-    assert.equal(loginValidationMessage('system', '    '), ''); // do not trim the password
+test('all credential forms share Unicode and byte limits, safe messages and exact passwords', () => {
+    const short = 'Пароль слишком короткий. Введите не менее 4 символов.';
+    const long = 'Пароль слишком длинный. Проверьте введённый пароль.';
+    for (const [password, message] of [
+        ['', 'Введите пароль.'], ['123', short], ['abc', short], ['😀😀😀', short],
+        ['😀'.repeat(257), long], ['x'.repeat(1025), long], ['12\u000034', 'Пароль содержит недопустимые символы.'],
+        ['1234', ''], ['😀😀😀😀', ''], ['x'.repeat(1024), ''], ['😀'.repeat(256), ''], ['    ', ''],
+    ]) {
+        assert.equal(passwordValidationMessage(password), message);
+        assert.equal(loginValidationMessage('system', password), message);
+        assert.equal(newPasswordValidationMessage(password, password), message);
+    }
+    assert.equal(newPasswordValidationMessage('1234', '1235'), 'Пароли не совпадают.');
+    assert.equal(loginValid(' Mr.Amperage '), true);
+    assert.equal(loginValid('абв'), false);
+    assert.equal(loginValid('a'.repeat(101)), false);
 });
 test('authentication errors are specific to the action', () => {
     assert.equal(apiErrorMessage(401, 'login'), 'Неверный логин или пароль.');

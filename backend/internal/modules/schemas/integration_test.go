@@ -308,6 +308,31 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	if len(menu) != 0 {
 		t.Fatal("menu access leaked")
 	}
+	// A source removed from the registry must not break navigation for other sources.
+	stale := j.Record{ID: uuid.New(), Name: "Removed source", Schema: json.RawMessage(`{"source":"removed_source"}`)}
+	if err := db.Create(&stale).Error; err != nil {
+		t.Fatal(err)
+	}
+	staleItem := item
+	staleItem.ID, staleItem.Route, staleItem.SchemaID = uuid.New(), "removed-source", &stale.ID
+	call(http.MethodGet, "/api/navigation/items", adminToken, nil, false, 200, &menu)
+	if len(menu) != 1 || menu[0].ID != item.ID {
+		t.Fatal("unreferenced stale schema blocked menu")
+	}
+	call(http.MethodPut, "/api/navigation/config", system, []nav.Item{item, staleItem}, true, 400, nil)
+	// Simulate a previously valid persisted configuration after a source was removed.
+	staleMenu := nav.Record{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), Items: []nav.Item{item, staleItem}}
+	if err := db.Model(&staleMenu).Select("Items", "UpdatedAt").Updates(&staleMenu).Error; err != nil {
+		t.Fatal(err)
+	}
+	call(http.MethodGet, "/api/navigation/items", adminToken, nil, false, 200, &menu)
+	if len(menu) != 1 || menu[0].ID != item.ID {
+		t.Fatal("stale referenced schema blocked or leaked into menu")
+	}
+	call(http.MethodPut, "/api/navigation/config", system, []nav.Item{item}, true, 200, nil)
+	if err := db.Delete(&stale).Error; err != nil {
+		t.Fatal(err)
+	}
 	// Context is persisted on the account and scoped per authenticated session.
 	const contextPath = "/api/auth/organization-context"
 	orgB, err := auth.CreateEnterprise(ctx, system, enterprise.Details{Name: "B", Timezone: "UTC"})

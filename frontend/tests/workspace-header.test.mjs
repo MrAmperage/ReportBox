@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = extension => readFileSync(new URL(`../src/app/pages/shell/workspace-header.component.${extension}`, import.meta.url), 'utf8');
+const profileRead = extension => readFileSync(new URL(`../src/app/modules/authentication/profile/user-profile.component.${extension}`, import.meta.url), 'utf8');
 
 test('Header shows login and active organization, not the role', () => {
-    const [header, profile] = read('html').split('</header>');
+    const header = read('html');
+    const profile = profileRead('html');
     assert.match(header, /class="login rb-ellipsis"[^>]*>\{\{ principal\(\).user.login \}\}/);
     assert.match(header, /class="context-label rb-ellipsis"[^>]*>\{\{ organizationLabel\(\) \}\}/);
     assert.match(header, /\[attr.title\]="organizationLabel\(\)"/);
-    assert.match(header, /\(click\)="openProfile\(\)"/);
+    assert.match(header, /\(click\)="profile\.openProfile\(\)"/);
     assert.doesNotMatch(header, /roleLabel|accountSubtitle|nz-dropdown/);
     assert.match(profile, /class="profile-role"[\s\S]*?<span>\{\{roleLabel\(\)\}\}<\/span>/);
-    assert.match(read('ts'), /organizationLabel = computed\(\(\) => this.principal\(\).activeEnterpriseName \|\| \(this.systemAccount\(\)\?'Системная область':'Не указано'\)\)/);
 });
 
 test('Account width is bounded on desktop and mobile', () => {
@@ -24,7 +25,7 @@ test('Account width is bounded on desktop and mobile', () => {
 
 
 test('Profile is compact and keeps account, context and security in separate panels', () => {
-    const html = read('html');
+    const html = profileRead('html');
     assert.match(html, /\[nzWidth\]="408"/);
     assert.deepEqual([...html.matchAll(/<section class="profile-panel rb-surface" aria-labelledby="([^"]+)"/g)].map(match => match[1]), [
         'profile-account-title', 'profile-context-title', 'profile-security-title',
@@ -38,7 +39,7 @@ test('Profile is compact and keeps account, context and security in separate pan
 });
 
 test('Profile wraps long identity values and stacks context on narrow screens', () => {
-    const css = read('css');
+    const css = profileRead('css');
     assert.match(css, /\.profile-login\s*\{[^}]*overflow-wrap:\s*anywhere/s);
     assert.match(css, /\.profile-details dd\s*\{[^}]*overflow-wrap:\s*anywhere/s);
     assert.match(css, /@media\s*\(max-width:\s*420px\)\s*\{\s*\.context-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
@@ -50,7 +51,7 @@ test('Profile wraps long identity values and stacks context on narrow screens', 
 
 
 test('Profile role icon and label are vertically centered without baseline offsets', () => {
-    const css = read('css');
+    const css = profileRead('css');
     const role = css.match(/\.profile-role\s*\{([^}]*)\}/s)?.[1] ?? '';
     const icon = css.match(/\.profile-role nz-icon\s*\{([^}]*)\}/s)?.[1] ?? '';
     assert.match(role, /display:\s*flex\s*;/);

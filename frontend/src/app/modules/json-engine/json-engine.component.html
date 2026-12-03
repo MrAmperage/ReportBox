@@ -1,5 +1,5 @@
 <section [class.rb-page]="!embedded()">
- @if(schemas.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="schemas.error()"/><button nz-button (click)="schemas.retry()">Повторить</button>}
+ @if(schemas.error()){<app-resource-error [message]="schemas.error()" (retry)="schemas.retry()" />}
  @else if(usable();as r){
   @if(notice()){<nz-alert class="rb-notice" nzType="warning" nzShowIcon [nzMessage]="notice()"/>}
   @if(success()){<nz-alert class="rb-notice" nzType="success" nzShowIcon nzCloseable [nzMessage]="success()" (nzOnClose)="success.set('')"/>}
@@ -10,7 +10,7 @@
     @if(d.text){<p>{{d.text}}</p>}
     @if(d.mode){<app-dictionary-form [fields]="formFields()" [definition]="r.definition" [draft]="draft()" [options]="options()" [optionsBusy]="optionsBusy()" [disabled]="saving()" (changed)="draft.set($event)"/>}
     @if(d.hint){<p class="rb-hint">{{d.hint}}</p>}
-    @for(problem of lookupErrors();track problem.key){<nz-alert nzType="error" nzShowIcon [nzMessage]="problem.error"/><button nz-button (click)="retryLookup(problem.key)">Повторить</button>}
+    @for(problem of lookupErrors();track problem.key){<app-resource-error [message]="problem.error" (retry)="retryLookup(problem.key)" />}
     @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}
    </div>
   </ng-container></nz-modal>}

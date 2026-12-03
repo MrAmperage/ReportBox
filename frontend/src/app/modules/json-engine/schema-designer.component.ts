@@ -1,3 +1,5 @@
+import { moveItem, removeItem } from '../../shared/collections/ordered-collection';
+import { ResourceErrorComponent } from '../../shared/resource-error/resource-error.component';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -16,7 +18,7 @@ import { SchemaPreviewComponent } from './schema-preview.component';
 import { displayable, validateSchema, attachDefinition, type Block, type Column, type DictionarySchema, type DisplayField, type SchemaRecord, type StoredSchemaRecord, type Tab } from './schema';
 const url = '/api/schemas';
 const copy = <T>(v: T): T => structuredClone(v);
-@Component({ selector: 'app-schema-designer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, imports: [NgTemplateOutlet, FormsModule, NzButtonModule, NzInputModule, NzSelectModule, NzSwitchModule, NzTabsModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaPreviewComponent], templateUrl: './schema-designer.component.html', styleUrl: './schema-designer.component.css' })
+@Component({ selector: 'app-schema-designer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, imports: [ResourceErrorComponent, NgTemplateOutlet, FormsModule, NzButtonModule, NzInputModule, NzSelectModule, NzSwitchModule, NzTabsModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaPreviewComponent], templateUrl: './schema-designer.component.html', styleUrl: './schema-designer.component.css' })
 export class SchemaDesignerComponent extends ManagementBase {
     readonly records = this.list<StoredSchemaRecord>(() => this.has('schema.manage') ? { url, events: ['schema.changed'], entityReads: true } : null);
     readonly sources = computed(() => this.sourceRegistry.list().flatMap(d => d.metadata ? [d.metadata] : []));
@@ -103,10 +105,11 @@ export class SchemaDesignerComponent extends ManagementBase {
             }
     }
     move<T>(items: T[], index: number, delta: number): void {
-        const next = index + delta; if (next < 0 || next >= items.length)
-            return;[items[index], items[next]] = [items[next], items[index]]; this.touch();
+        if (moveItem(items, index, delta)) this.touch();
     }
-    remove<T>(items: T[], index: number): void { items.splice(index, 1); this.touch(); }
+    remove<T>(items: T[], index: number): void {
+        if (removeItem(items, index)) this.touch();
+    }
     usedColumn(key: string): boolean { return this.draft()?.columns.some(c => c.field === key) ?? false; }
     previousTab(): number { return Math.max(0, this.profileTab() - 1); }
     nextTab(): number { return Math.min((this.draft()?.profile.tabs.length ?? 1) - 1, this.profileTab() + 1); }

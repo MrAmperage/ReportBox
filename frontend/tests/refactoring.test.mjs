@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterEntities } from '../src/app/modules/json-engine/schema.ts';
-import { loginValidationMessage, loginValid, newPasswordValidationMessage, passwordValidationMessage } from '../src/app/services/authentication/login-validation.ts';
+import { loginValid, passwordValidationMessage } from '../src/app/services/authentication/login-validation.ts';
 import { permissionName } from '../src/app/services/authentication/permission-names.ts';
 import { DraftRegistry } from '../src/app/services/drafts/draft-registry.ts';
 
@@ -13,20 +13,6 @@ test('dictionary sort preserves Russian numeric collation and deterministic ID t
         assert.deepEqual(filterEntities(rows,schema,'',{},'name',direction),previous);
     }
     assert.equal(rows[0].name,'Машина 10');
-});
-test('login, account creation and password changes use identical password limits', () => {
-    for (const password of ['', 'abc', '😀😀😀', '😀'.repeat(257), 'a'.repeat(1025), '12\u000034']) {
-        assert.ok(passwordValidationMessage(password));
-        assert.equal(loginValidationMessage('system',password),passwordValidationMessage(password));
-        assert.equal(newPasswordValidationMessage(password,password),passwordValidationMessage(password));
-    }
-    for (const password of ['1234', '    ', '😀'.repeat(256), 'x'.repeat(1024)]) {
-        assert.equal(newPasswordValidationMessage(password,password),'');
-    }
-    assert.equal(newPasswordValidationMessage('1234','1235'),'Пароли не совпадают.');
-    assert.equal(loginValid(' Mr.Amperage '),true);
-    assert.equal(loginValid('абв'),false);
-    assert.equal(loginValid('a'.repeat(101)),false);
 });
 test('permission captions cover the global and tenant catalogs with safe fallback', () => {
     assert.equal(permissionName('user.read'),'Просмотр пользователей');

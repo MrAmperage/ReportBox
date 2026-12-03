@@ -20,3 +20,5 @@ h1.rb-page-title, .rb-section-state h1 {
 .rb-hint { color: var(--reportbox-muted); font-size: var(--reportbox-font-xs); }
 .rb-notice { margin-bottom: var(--reportbox-space-3); }
 .rb-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+button.rb-editor-option.active { background: var(--reportbox-selected); color: var(--reportbox-link); }

@@ -1,6 +1,6 @@
+import { ResourceErrorComponent } from '../../shared/resource-error/resource-error.component';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
@@ -17,7 +17,7 @@ type Editor = { action: string; target: Entity | null; schemaId: string; schema:
 const unavailable = 'Действие сейчас недоступно. Обновите сведения и проверьте полномочия.';
 
 /** One owner for list, profile, form, mutations and related views. Domain rules live in the source registration. */
-@Component({ standalone: true, selector: 'app-json-engine', imports: [NgComponentOutlet, NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './json-engine.component.html', styleUrl: './json-engine.component.css' })
+@Component({ standalone: true, selector: 'app-json-engine', imports: [ResourceErrorComponent, NgComponentOutlet, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './json-engine.component.html', styleUrl: './json-engine.component.css' })
 export class JsonEngineComponent extends ManagementBase {
     readonly schemaId = input.required<string>();
     readonly expectedSource = input<string>();

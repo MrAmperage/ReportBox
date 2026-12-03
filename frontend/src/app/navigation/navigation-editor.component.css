@@ -50,11 +50,6 @@
     overflow-wrap: anywhere;
 }
 
-.menu-item.active {
-    background: var(--reportbox-selected);
-    color: var(--reportbox-link);
-}
-
 .menu-item:hover {
     background: #f0f5ff;
 }

@@ -10,7 +10,7 @@
             </nz-sider>
             <nz-content class="workspace-content" [attr.inert]="mobile() && !collapsed() ? '' : null">
                 <main>
-                    @if (menu.error()) { <div class="rb-section-state"><nz-alert nzType="warning" nzShowIcon [nzMessage]="menu.error()"/><button nz-button (click)="menu.retry()">Повторить загрузку меню</button></div> }
+                    @if (menu.error()) { <div class="rb-section-state"><app-resource-error [message]="menu.error()" severity="warning" retryLabel="Повторить загрузку меню" (retry)="menu.retry()" /></div> }
                     @for (section of activeSections(); track section.id) { <app-workspace-section [section]="section" /> }
                     @empty {
                         <section class="rb-section-state">

@@ -1,3 +1,4 @@
+import { ResourceErrorComponent } from '../shared/resource-error/resource-error.component';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NzButtonModule } from 'ng-zorro-antd/button';
@@ -17,7 +18,7 @@ import type { NavigationScope } from './navigation';
 
 const configURL='/api/navigation/config';
 @Component({standalone:true,selector:'app-navigation-editor',changeDetection:ChangeDetectionStrategy.OnPush,
-    imports:[FormsModule,NzButtonModule,NzInputModule,NzSelectModule,NzAlertModule,NzModalModule,NzSpinModule],
+    imports:[ResourceErrorComponent, FormsModule,NzButtonModule,NzInputModule,NzSelectModule,NzAlertModule,NzModalModule,NzSpinModule],
     templateUrl:'./navigation-editor.component.html',styleUrl:'./navigation-editor.component.css'})
 export class NavigationEditorComponent extends ManagementBase {
     readonly config=this.list<NavigationItem>(()=>this.has('navigation.manage')?{url:configURL,events:['navigation.changed']}:null);

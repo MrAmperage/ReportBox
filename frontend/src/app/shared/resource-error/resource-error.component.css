@@ -1,0 +1,3 @@
+:host { display: contents; }
+:host(.alert-vertical-spacing) nz-alert { margin: var(--reportbox-space-2) 0; }
+:host(.alert-bottom-spacing) nz-alert { display: block; margin-bottom: var(--reportbox-space-3); }

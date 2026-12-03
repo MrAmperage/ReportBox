@@ -33,17 +33,6 @@ func (d sourcePolicy) allowsRead(system, tenant, management, read bool) bool {
 func textOK(s string) bool {
 	return strings.TrimSpace(s) != "" && utf8.ValidString(s) && utf8.RuneCountInString(s) <= 200 && !strings.ContainsRune(s, 0)
 }
-func Decode(r io.Reader, target any) error {
-	d := json.NewDecoder(r)
-	d.DisallowUnknownFields()
-	if err := d.Decode(target); err != nil {
-		return err
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return fmt.Errorf("unexpected trailing JSON")
-	}
-	return nil
-}
 
 type documentInfo struct {
 	Source     string

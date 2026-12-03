@@ -2,10 +2,7 @@ package authentication
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +11,7 @@ import (
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/clientip"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpapi"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -34,7 +32,7 @@ func (s *Service) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.Authenticate(r.Context(), requestToken(r))
 		if err != nil {
-			writeError(w, err)
+			WriteHTTPError(w, err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
@@ -46,7 +44,7 @@ func (s *Service) CSRF(next http.Handler) http.Handler {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
 			if r.Header.Get(csrfHeader) != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-				writeError(w, ErrForbidden)
+				WriteHTTPError(w, ErrForbidden)
 				return
 			}
 			if origin := r.Header.Get("Origin"); origin != "" {
@@ -56,7 +54,7 @@ func (s *Service) CSRF(next http.Handler) http.Handler {
 					scheme = "https"
 				}
 				if err != nil || u.Scheme != scheme || !strings.EqualFold(u.Host, r.Host) || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-					writeError(w, ErrForbidden)
+					WriteHTTPError(w, ErrForbidden)
 					return
 				}
 			}
@@ -84,16 +82,9 @@ func (s *Service) cookie(w http.ResponseWriter, token string, clear, remember bo
 	}
 	http.SetCookie(w, c)
 }
-func jsonResponse(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	if status != 204 {
-		_ = json.NewEncoder(w).Encode(v)
-	}
-}
-func writeError(w http.ResponseWriter, err error) {
+
+// WriteHTTPError maps known authentication and enterprise errors to public codes.
+func WriteHTTPError(w http.ResponseWriter, err error) {
 	status, msg := 500, "internal_error"
 	switch {
 	case errors.Is(err, ErrInvalid), errors.Is(err, enterprise.ErrInvalidInput):
@@ -110,27 +101,17 @@ func writeError(w http.ResponseWriter, err error) {
 		status, msg = 429, "rate_limited"
 		w.Header().Set("Retry-After", "60")
 	}
-	jsonResponse(w, status, map[string]string{"error": msg})
+	httpapi.Error(w, status, msg)
 }
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || typ != "application/json" {
-		return ErrInvalid
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
-		return ErrInvalid
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
+	if httpapi.DecodeJSON(w, r, 64<<10, v) != nil {
 		return ErrInvalid
 	}
 	return nil
 }
 func idParam(r *http.Request, key string) (uuid.UUID, error) {
-	id, err := uuid.Parse(chi.URLParam(r, key))
-	if err != nil || id == uuid.Nil {
+	id, err := httpapi.UUIDParam(r, key)
+	if err != nil {
 		return uuid.Nil, ErrInvalid
 	}
 	return id, nil
@@ -161,10 +142,10 @@ func pagination(r *http.Request) (int, int, error) {
 }
 func reply(w http.ResponseWriter, status int, v any, err error) {
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
-	jsonResponse(w, status, v)
+	httpapi.JSON(w, status, v)
 }
 
 type loginBody struct {
@@ -211,12 +192,12 @@ func (s *Service) registerRoutes(r chi.Router) {
 		r.Post("/login", func(w http.ResponseWriter, r *http.Request) {
 			var d loginBody
 			if err := decode(w, r, &d); err != nil {
-				writeError(w, err)
+				WriteHTTPError(w, err)
 				return
 			}
 			token, p, err := s.Login(r.Context(), d.Login, d.Password, clientip.FromRequest(r), r.UserAgent())
 			if err != nil {
-				writeError(w, err)
+				WriteHTTPError(w, err)
 				return
 			}
 			s.cookie(w, token, false, d.RememberMe == nil || *d.RememberMe)
@@ -225,7 +206,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 		r.Post("/logout", func(w http.ResponseWriter, r *http.Request) {
 			err := s.Logout(r.Context(), requestToken(r))
 			if err != nil && !errors.Is(err, ErrUnauthorized) {
-				writeError(w, err)
+				WriteHTTPError(w, err)
 				return
 			}
 			s.cookie(w, "", true, false)
@@ -242,7 +223,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 		r.Delete("/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id, err := idParam(r, "id")
 			if err != nil {
-				writeError(w, err)
+				WriteHTTPError(w, err)
 				return
 			}
 			reply(w, 204, nil, s.RevokeSession(r.Context(), requestToken(r), id))
@@ -250,7 +231,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 		r.Post("/change-password", func(w http.ResponseWriter, r *http.Request) {
 			var d changePasswordBody
 			if err := decode(w, r, &d); err != nil {
-				writeError(w, err)
+				WriteHTTPError(w, err)
 				return
 			}
 			err := s.ChangePassword(r.Context(), requestToken(r), d.OldPassword, d.NewPassword)
@@ -286,7 +267,7 @@ func (s *Service) registerRoutes(r chi.Router) {
 func (s *Service) listEnterprisesHTTP(w http.ResponseWriter, r *http.Request) {
 	l, o, err := pagination(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	opts := enterprise.ListOptions{Limit: l, Offset: o}
@@ -296,7 +277,7 @@ func (s *Service) listEnterprisesHTTP(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("isActive"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
-			writeError(w, ErrInvalid)
+			WriteHTTPError(w, ErrInvalid)
 			return
 		}
 		opts.IsActive = &b
@@ -311,7 +292,7 @@ func (s *Service) listEnterprisesHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) createEnterpriseHTTP(w http.ResponseWriter, r *http.Request) {
 	var d enterpriseBody
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	e, err := s.CreateEnterprise(r.Context(), requestToken(r), d.details())
@@ -320,7 +301,7 @@ func (s *Service) createEnterpriseHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) getEnterpriseHTTP(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	e, err := s.GetEnterprise(r.Context(), requestToken(r), id)
@@ -329,12 +310,12 @@ func (s *Service) getEnterpriseHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) updateEnterpriseHTTP(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d enterpriseBody
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	e, err := s.UpdateEnterprise(r.Context(), requestToken(r), id, d.details())
@@ -343,12 +324,12 @@ func (s *Service) updateEnterpriseHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) enterpriseActivityHTTP(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d activityBody
 	if err := decode(w, r, &d); err != nil || d.IsActive == nil {
-		writeError(w, ErrInvalid)
+		WriteHTTPError(w, ErrInvalid)
 		return
 	}
 	e, err := s.SetEnterpriseActive(r.Context(), requestToken(r), id, *d.IsActive)
@@ -357,7 +338,7 @@ func (s *Service) enterpriseActivityHTTP(w http.ResponseWriter, r *http.Request)
 func (s *Service) permissionsHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.ListPermissions(r.Context(), requestToken(r), eid)
@@ -366,12 +347,12 @@ func (s *Service) permissionsHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) rolesHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	l, o, err := pagination(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.ListRoles(r.Context(), requestToken(r), eid, l, o)
@@ -380,12 +361,12 @@ func (s *Service) rolesHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) createRoleHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d RoleDetails
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.CreateRole(r.Context(), requestToken(r), eid, d)
@@ -394,12 +375,12 @@ func (s *Service) createRoleHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) updateRoleHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d RoleDetails
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.UpdateRole(r.Context(), requestToken(r), eid, id, d)
@@ -408,7 +389,7 @@ func (s *Service) updateRoleHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) deleteRoleHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	reply(w, 204, nil, s.DeleteRole(r.Context(), requestToken(r), eid, id))
@@ -416,12 +397,12 @@ func (s *Service) deleteRoleHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) usersHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	l, o, err := pagination(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.ListUsers(r.Context(), requestToken(r), eid, l, o)
@@ -430,12 +411,12 @@ func (s *Service) usersHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) createUserHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, err := idParam(r, "enterpriseId")
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d CreateUserDetails
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.CreateUser(r.Context(), requestToken(r), eid, d)
@@ -444,12 +425,12 @@ func (s *Service) createUserHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) updateUserHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d UserDetails
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.UpdateUser(r.Context(), requestToken(r), eid, id, d)
@@ -458,12 +439,12 @@ func (s *Service) updateUserHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) userActivityHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d activityBody
 	if err := decode(w, r, &d); err != nil || d.IsActive == nil {
-		writeError(w, ErrInvalid)
+		WriteHTTPError(w, ErrInvalid)
 		return
 	}
 	reply(w, 204, nil, s.SetUserActive(r.Context(), requestToken(r), eid, id, *d.IsActive))
@@ -471,12 +452,12 @@ func (s *Service) userActivityHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) resetPasswordHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	var d passwordBody
 	if err := decode(w, r, &d); err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	reply(w, 204, nil, s.ResetPassword(r.Context(), requestToken(r), eid, id, d.Password))
@@ -493,7 +474,7 @@ func ids(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 func (s *Service) roleHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.GetRole(r.Context(), requestToken(r), eid, id)
@@ -502,7 +483,7 @@ func (s *Service) roleHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) userHTTP(w http.ResponseWriter, r *http.Request) {
 	eid, id, err := ids(r)
 	if err != nil {
-		writeError(w, err)
+		WriteHTTPError(w, err)
 		return
 	}
 	v, err := s.GetUser(r.Context(), requestToken(r), eid, id)

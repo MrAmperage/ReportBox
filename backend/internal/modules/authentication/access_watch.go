@@ -74,10 +74,7 @@ func (s *Service) StreamPrincipal(ctx context.Context, r *http.Request) (Princip
 	if hash == "" {
 		return p, ErrUnauthorized
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock_shared(?)", int64(721905611)).Error; err != nil {
-			return err
-		}
+	err := s.readTransaction(ctx, func(tx *gorm.DB) error {
 		var err error
 		p, err = s.resolve(tx, hash)
 		if err != nil {

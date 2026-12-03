@@ -2,11 +2,8 @@ package navigation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"time"
 
@@ -14,6 +11,7 @@ import (
 	schemastore "github.com/MrAmperage/ReportBox/backend/internal/modules/schemas"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpapi"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -83,30 +81,15 @@ func scopeOf(p authentication.Principal) string {
 }
 func canManage(p authentication.Principal) bool { return scopeOf(p) == "global" && p.Has(manage) }
 func reply(w http.ResponseWriter, v any, err error) {
-	status, code := 200, ""
 	if err != nil {
-		status, code = 500, "internal_error"
-		switch {
-		case errors.Is(err, authentication.ErrUnauthorized):
-			status, code = 401, "unauthorized"
-		case errors.Is(err, authentication.ErrForbidden):
-			status, code = 403, "forbidden"
-		case errors.Is(err, authentication.ErrInvalid):
-			status, code = 400, "invalid_input"
-		case errors.Is(err, authentication.ErrConflict):
-			status, code = 409, "conflict"
-		}
-		v = map[string]string{"error": code}
+		authentication.WriteHTTPError(w, err)
+		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpapi.JSON(w, http.StatusOK, v)
 }
 func (s *service) items(w http.ResponseWriter, r *http.Request) {
 	out := []Item{}
-	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
+	err := s.auth.WithRequestReader(r, func(tx *gorm.DB, p authentication.Principal) error {
 		if scopeOf(p) == "" {
 			return authentication.ErrForbidden
 		}
@@ -114,7 +97,7 @@ func (s *service) items(w http.ResponseWriter, r *http.Request) {
 		if err := tx.First(&record, "id = ?", configID).Error; err != nil {
 			return err
 		}
-		schemas, err := s.schemas.RootSchemas(tx)
+		schemas, err := s.schemas.RootSchemas(tx, referencedSchemas(record.Items, scopeOf(p)))
 		if err != nil {
 			return err
 		}
@@ -125,7 +108,7 @@ func (s *service) items(w http.ResponseWriter, r *http.Request) {
 }
 func (s *service) config(w http.ResponseWriter, r *http.Request) {
 	out := []Item{}
-	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
+	err := s.auth.WithRequestReader(r, func(tx *gorm.DB, p authentication.Principal) error {
 		if !canManage(p) {
 			return authentication.ErrForbidden
 		}
@@ -139,14 +122,8 @@ func (s *service) config(w http.ResponseWriter, r *http.Request) {
 	reply(w, out, err)
 }
 func decode(w http.ResponseWriter, r *http.Request) ([]Item, error) {
-	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || kind != "application/json" {
-		return nil, authentication.ErrInvalid
-	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
-	d.DisallowUnknownFields()
 	var items []Item
-	if d.Decode(&items) != nil || d.Decode(new(any)) != io.EOF || items == nil {
+	if httpapi.DecodeJSON(w, r, 256<<10, &items) != nil || items == nil {
 		return nil, authentication.ErrInvalid
 	}
 	return items, nil
@@ -161,7 +138,10 @@ func (s *service) save(w http.ResponseWriter, r *http.Request) {
 		if !canManage(p) {
 			return authentication.ErrForbidden
 		}
-		schemas, err := s.schemas.RootSchemas(tx)
+		if len(items) > maxItems {
+			return authentication.ErrInvalid
+		}
+		schemas, err := s.schemas.RootSchemas(tx, referencedSchemas(items, ""))
 		if err != nil {
 			return err
 		}
@@ -224,7 +204,7 @@ func knownPermissions(items []Item, catalog []authentication.PermissionMetadata)
 }
 func (s *service) permissions(w http.ResponseWriter, r *http.Request) {
 	out := []authentication.PermissionMetadata{}
-	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
+	err := s.auth.WithRequestReader(r, func(tx *gorm.DB, p authentication.Principal) error {
 		if !canManage(p) {
 			return authentication.ErrForbidden
 		}

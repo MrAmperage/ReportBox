@@ -2,15 +2,15 @@
     <header class="heading rb-heading"><div><h1 class="rb-page-title">Конструктор меню</h1><p>Разделы рабочего пространства</p></div><div class="rb-controls"><button nz-button [disabled]="!dirty()||saving()" (click)="discard()">Отменить изменения</button><button nz-button nzType="primary" [nzLoading]="saving()" [disabled]="!dirty()||!valid()" (click)="save()">Сохранить</button></div></header>
     @if(formError()){<nz-alert nzType="error" nzShowIcon [nzMessage]="formError()"/>}
     @if(success()){<nz-alert nzType="success" nzShowIcon [nzMessage]="success()"/>}
-    @if(config.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="config.error()"/><button nz-button (click)="config.retry()">Повторить загрузку меню</button>}
-    @if(schemas.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="schemas.error()"/><button nz-button (click)="schemas.retry()">Повторить загрузку схем</button>}
-    @if(catalog.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="catalog.error()"/><button nz-button (click)="catalog.retry()">Повторить загрузку полномочий</button>}
+    @if(config.error()){<app-resource-error class="alert-bottom-spacing" [message]="config.error()" retryLabel="Повторить загрузку меню" (retry)="config.retry()" />}
+    @if(schemas.error()){<app-resource-error class="alert-bottom-spacing" [message]="schemas.error()" retryLabel="Повторить загрузку схем" (retry)="schemas.retry()" />}
+    @if(catalog.error()){<app-resource-error class="alert-bottom-spacing" [message]="catalog.error()" retryLabel="Повторить загрузку полномочий" (retry)="catalog.retry()" />}
     @if(config.busy()||schemas.busy()||catalog.busy()){<nz-spin nzSimple/>}
     @if(dirty()&&!valid()&&config.ready()&&schemas.ready()&&catalog.ready()){<nz-alert nzType="warning" nzShowIcon nzMessage="Проверьте наименования, маршруты, ссылки на схемы, компоненты и полномочия."/>}
     <div class="editor-layout" [attr.inert]="saving()?'':null">
         <aside>
             <div class="heading rb-heading"><h2>Пункты меню</h2><button nz-button nzType="dashed" [disabled]="!config.ready()" (click)="add()">Добавить</button></div>
-            @for(row of rows();track row.item.id){<button class="menu-item" [class.active]="selectedId()===row.item.id" [style.padding-left.px]="12+16*row.depth" (click)="select(row.item.id)"><span>{{row.item.title}}</span><small>{{titleFor(row.item.type)}}</small></button>}
+            @for(row of rows();track row.item.id){<button class="menu-item rb-editor-option" [class.active]="selectedId()===row.item.id" [style.padding-left.px]="12+16*row.depth" (click)="select(row.item.id)"><span>{{row.item.title}}</span><small>{{titleFor(row.item.type)}}</small></button>}
             @empty{<p>Пункты пока не настроены.</p>}
         </aside>
         <main>

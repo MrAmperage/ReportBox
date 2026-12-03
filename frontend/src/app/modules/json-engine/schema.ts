@@ -128,27 +128,59 @@ export function normalizeDictionaryState(schema: DictionarySchema, query: string
 function onlyKeys(value: unknown, allowed: readonly string[]): boolean {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));
 }
+function validLabel(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= 200 && !value.includes('\0');
+}
+function validKeys(values: unknown, allowed: (key: string) => boolean): boolean {
+    return Array.isArray(values) && values.every(key => typeof key === 'string' && allowed(key)) && new Set(values).size === values.length;
+}
+function validFields(fields: DisplayField[], allowed: (key: string) => boolean): boolean {
+    return Array.isArray(fields) && fields.length <= 32 && validKeys(fields.map(field => field.field), allowed) && fields.every(field => validLabel(field.label));
+}
+function validShape(s: DictionarySchema, d: Definition): boolean {
+    return onlyKeys(s, ['type', 'source', 'scope', 'title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) &&
+        s.type === 'dictionary' && s.source === d.code && s.scope === d.scope && onlyKeys(s.profile, ['titleField', 'tabs']) &&
+        Array.isArray(s.columns) && s.columns.every(c => onlyKeys(c, ['field', 'label', 'width', 'sortable'])) &&
+        Array.isArray(s.form) && s.form.every(f => onlyKeys(f, ['field', 'label'])) &&
+        Array.isArray(s.profile.tabs) && s.profile.tabs.every(t => onlyKeys(t, ['id', 'label', 'blocks']) && Array.isArray(t.blocks) && t.blocks.every(b =>
+            onlyKeys(b, ['label', 'kind', 'columns', 'fields', 'relation', 'schemaId']) && Array.isArray(b.fields) && b.fields.every(f => onlyKeys(f, ['field', 'label'])) &&
+            (b.relation === undefined || typeof b.relation === 'string') && (b.columns === undefined ? b.kind === 'relation' : Number.isInteger(b.columns))));
+}
+function validColumns(s: DictionarySchema, d: Definition): boolean {
+    return validFields(s.columns, key => displayable(fieldDefinition(d, key))) && s.columns.length > 0 &&
+        s.columns.every(c => Number.isInteger(c.width) && c.width >= 80 && c.width <= 800 && typeof c.sortable === 'boolean');
+}
+function validControls(s: DictionarySchema, d: Definition): boolean {
+    const field = (key: string) => fieldDefinition(d, key);
+    return validKeys(s.search, key => ['string', 'textarea', 'timezone'].includes(field(key)?.type ?? '')) &&
+        validKeys(s.filters, key => ['status', 'flag'].includes(field(key)?.type ?? '')) && validKeys(s.actions, key => d.actions.some(a => a.key === key));
+}
+function validProfile(s: DictionarySchema, d: Definition): boolean {
+    const tabs = s.profile.tabs;
+    if (fieldDefinition(d, s.profile.titleField)?.type !== 'string' || tabs.length === 0 || tabs.length > 16 || !validKeys(tabs.map(t => t.id), validLabel)) return false;
+    const relations = tabs.flatMap(t => t.blocks.filter(b => b.kind === 'relation').map(b => b.relation));
+    return new Set(relations).size === relations.length && tabs.every(t => validLabel(t.label) && t.blocks.length > 0 && t.blocks.length <= 16 && t.blocks.every(b => validBlock(b, d)));
+}
+function validBlock(block: Block, d: Definition): boolean {
+    if (!validLabel(block.label)) return false;
+    if (block.kind === 'fields') {
+        return !block.relation && block.schemaId === undefined && Number.isInteger(block.columns) && block.columns >= 1 && block.columns <= 4 &&
+            block.fields.length > 0 && validFields(block.fields, key => displayable(fieldDefinition(d, key)));
+    }
+    return block.kind === 'relation' && block.fields.length === 0 && typeof block.schemaId === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(block.schemaId) &&
+        block.schemaId !== '00000000-0000-0000-0000-000000000000' && d.relations.some(relation => relation.key === block.relation);
+}
+function validForm(s: DictionarySchema, d: Definition): boolean {
+    return validFields(s.form, key => fieldDefinition(d, key)?.editable === true) &&
+        d.fields.every(f => !f.editable || (!f.required && !f.keepInForm) || s.form.some(v => v.field === f.key));
+}
+
 // Validate presentation data on the client before any rendering or data access.
 export function validateSchema(s: DictionarySchema, d: Definition): boolean {
     try {
-        if (!onlyKeys(s, ['type', 'source', 'scope', 'title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
-            s.type !== 'dictionary' || s.source !== d.code || s.scope !== d.scope || !onlyKeys(s.profile, ['titleField', 'tabs']) ||
-            !Array.isArray(s.columns) || !s.columns.every(c => onlyKeys(c, ['field', 'label', 'width', 'sortable'])) ||
-            !Array.isArray(s.form) || !s.form.every(f => onlyKeys(f, ['field', 'label'])) ||
-            !Array.isArray(s.profile.tabs) || !s.profile.tabs.every(t => onlyKeys(t, ['id', 'label', 'blocks']) && Array.isArray(t.blocks) && t.blocks.every(b =>
-                onlyKeys(b, ['label', 'kind', 'columns', 'fields', 'relation', 'schemaId']) && Array.isArray(b.fields) && b.fields.every(f => onlyKeys(f, ['field', 'label'])) &&
-                (b.relation === undefined || typeof b.relation === 'string') && (b.columns === undefined ? b.kind === 'relation' : Number.isInteger(b.columns))))) return false;
-        const label = (v: unknown) => typeof v === 'string' && v.trim().length > 0 && Array.from(v).length <= 200 && !v.includes('\0');
-        const field = (k: string) => fieldDefinition(d, k);
-        const keys = (a: unknown, allowed: (k: string) => boolean) => Array.isArray(a) && a.every(k => typeof k === 'string' && allowed(k)) && new Set(a).size === a.length;
-        const fields = (a: DisplayField[], allowed: (k: string) => boolean) => Array.isArray(a) && a.length <= 32 && keys(a.map(f => f.field), allowed) && a.every(f => label(f.label));
-        const relations = s.profile.tabs.flatMap(t => t.blocks.filter(b => b.kind === 'relation').map(b => b.relation));
-        return new Set(relations).size === relations.length && label(s.title) && fields(s.columns, k => displayable(field(k))) && s.columns.length > 0 && s.columns.every(c => Number.isInteger(c.width) && c.width >= 80 && c.width <= 800 && typeof c.sortable === 'boolean') &&
-            keys(s.search, k => ['string', 'textarea', 'timezone'].includes(field(k)?.type ?? '')) && keys(s.filters, k => ['status', 'flag'].includes(field(k)?.type ?? '')) && keys(s.actions, k => d.actions.some(a => a.key === k)) &&
-            field(s.profile.titleField)?.type === 'string' && s.profile.tabs.length > 0 && s.profile.tabs.length <= 16 && keys(s.profile.tabs.map(t => t.id), label) && s.profile.tabs.every(t => label(t.label) && t.blocks.length > 0 && t.blocks.length <= 16 && t.blocks.every(b => label(b.label) && (b.kind === 'fields' ? !b.relation && b.schemaId === undefined && Number.isInteger(b.columns) && b.columns >= 1 && b.columns <= 4 && b.fields.length > 0 && fields(b.fields, k => displayable(field(k))) : b.kind === 'relation' && b.fields.length === 0 && typeof b.schemaId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.schemaId) && b.schemaId !== '00000000-0000-0000-0000-000000000000' && d.relations.some(r => r.key === b.relation)))) &&
-            fields(s.form, k => field(k)?.editable === true) && d.fields.every(f => !f.editable || (!f.required && !f.keepInForm) || s.form.some(v => v.field === f.key));
-    }
-    catch {
+        return validShape(s, d) && validLabel(s.title) && validColumns(s, d) && validControls(s, d) && validProfile(s, d) && validForm(s, d);
+    } catch {
         return false;
     }
 }

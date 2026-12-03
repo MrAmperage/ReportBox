@@ -103,3 +103,26 @@ func TestComponentValidationAndProjection(t *testing.T) {
 		t.Fatal("group with only unavailable components exposed")
 	}
 }
+
+func TestReferencedSchemas(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	items := []Item{
+		{Type: "schema", Scope: "global", SchemaID: &a},
+		{Type: "schema", Scope: "global", SchemaID: &a},
+		{Type: "schema", Scope: "enterprise", SchemaID: &b},
+		{Type: "group", Scope: "global", SchemaID: &b},
+		{Type: "schema", Scope: "global"},
+	}
+	if ids := referencedSchemas(items, "global"); len(ids) != 1 || ids[0] != a {
+		t.Fatalf("global IDs: %v", ids)
+	}
+	if ids := referencedSchemas(items, "enterprise"); len(ids) != 1 || ids[0] != b {
+		t.Fatalf("tenant IDs: %v", ids)
+	}
+	if ids := referencedSchemas(items, ""); len(ids) != 2 || ids[0] != a || ids[1] != b {
+		t.Fatalf("all IDs: %v", ids)
+	}
+	if ids := referencedSchemas(nil, "global"); len(ids) != 0 {
+		t.Fatalf("empty IDs: %v", ids)
+	}
+}

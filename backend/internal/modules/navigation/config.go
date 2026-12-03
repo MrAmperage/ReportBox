@@ -150,3 +150,17 @@ func visible(items []Item, scope string, has func(string) bool, schemas map[uuid
 	}
 	return walk(uuid.Nil, 0)
 }
+
+// Empty scope is used by the configuration editor to validate both scopes.
+func referencedSchemas(items []Item, scope string) []uuid.UUID {
+	ids := []uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, item := range items {
+		if item.Type != "schema" || item.SchemaID == nil || *item.SchemaID == uuid.Nil || (scope != "" && item.Scope != scope) || seen[*item.SchemaID] {
+			continue
+		}
+		seen[*item.SchemaID] = true
+		ids = append(ids, *item.SchemaID)
+	}
+	return ids
+}

@@ -20,16 +20,20 @@ type NavigationSchemaInfo struct {
 // Explicit dependency on the owner module.
 func NewNavigationSchemas(_ *service) *NavigationSchemas { return &NavigationSchemas{} }
 
-func (s *NavigationSchemas) RootSchemas(tx *gorm.DB) (map[uuid.UUID]NavigationSchemaInfo, error) {
+func (s *NavigationSchemas) RootSchemas(tx *gorm.DB, ids []uuid.UUID) (map[uuid.UUID]NavigationSchemaInfo, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]NavigationSchemaInfo{}, nil
+	}
 	var records []Record
-	if err := tx.Find(&records).Error; err != nil {
+	if err := tx.Select("id", "name", "schema").Where("id IN ?", ids).Find(&records).Error; err != nil {
 		return nil, err
 	}
 	result := make(map[uuid.UUID]NavigationSchemaInfo, len(records))
 	for _, record := range records {
 		info, err := inspect(record.Schema)
 		if err != nil {
-			return nil, err
+			// A stale source is unavailable, not a reason to block unrelated menu items.
+			continue
 		}
 		d := info.Policy
 		// Related contexts need a selected organization, not a root section.

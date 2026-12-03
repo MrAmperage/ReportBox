@@ -46,11 +46,6 @@ aside input {
     color: var(--reportbox-ink);
 }
 
-.schema-link.active {
-    background: var(--reportbox-selected);
-    color: var(--reportbox-link);
-}
-
 .schema-link small {
     display: block;
     color: var(--reportbox-muted);

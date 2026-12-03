@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpapi"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -77,32 +77,15 @@ func (s *service) register(r chi.Router) {
 		r.Delete("/api/schemas/{id}", s.remove)
 	})
 }
-func respond(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
 func reply(w http.ResponseWriter, v any, err error) {
-	if err == nil {
-		respond(w, 200, v)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = authentication.ErrNotFound
+	}
+	if err != nil {
+		authentication.WriteHTTPError(w, err)
 		return
 	}
-	status, code := 500, "internal_error"
-	switch {
-	case errors.Is(err, authentication.ErrUnauthorized):
-		status, code = 401, "unauthorized"
-	case errors.Is(err, authentication.ErrForbidden):
-		status, code = 403, "forbidden"
-	case errors.Is(err, authentication.ErrInvalid):
-		status, code = 400, "invalid_input"
-	case errors.Is(err, authentication.ErrConflict):
-		status, code = 409, "conflict"
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		status, code = 404, "not_found"
-	}
-	respond(w, status, map[string]string{"error": code})
+	httpapi.JSON(w, http.StatusOK, v)
 }
 func (s *service) view(r Record, p authentication.Principal) (Record, error) {
 	info, err := inspect(r.Schema)
@@ -116,7 +99,7 @@ func (s *service) view(r Record, p authentication.Principal) (Record, error) {
 }
 func (s *service) list(w http.ResponseWriter, r *http.Request) {
 	out := []Record{}
-	err := s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
+	err := s.auth.WithRequestReader(r, func(tx *gorm.DB, p authentication.Principal) error {
 		if !system(p) || !p.Has(manage) {
 			return authentication.ErrForbidden
 		}
@@ -134,8 +117,8 @@ func (s *service) list(w http.ResponseWriter, r *http.Request) {
 	reply(w, out, err)
 }
 func recordID(r *http.Request) (uuid.UUID, error) {
-	id, e := uuid.Parse(chi.URLParam(r, "id"))
-	if e != nil || id == uuid.Nil {
+	id, err := httpapi.UUIDParam(r, "id")
+	if err != nil {
 		return uuid.Nil, authentication.ErrInvalid
 	}
 	return id, nil
@@ -147,7 +130,7 @@ func (s *service) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out Record
-	err = s.auth.WithRequestActor(r, func(tx *gorm.DB, p authentication.Principal) error {
+	err = s.auth.WithRequestReader(r, func(tx *gorm.DB, p authentication.Principal) error {
 		var record Record
 		if e := tx.First(&record, "id = ?", id).Error; e != nil {
 			return e
@@ -165,11 +148,7 @@ type update struct {
 }
 
 func body(w http.ResponseWriter, r *http.Request, v any) error {
-	kind, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if e != nil || kind != "application/json" {
-		return authentication.ErrInvalid
-	}
-	if Decode(http.MaxBytesReader(w, r.Body, 64<<10), v) != nil {
+	if httpapi.DecodeJSON(w, r, 64<<10, v) != nil {
 		return authentication.ErrInvalid
 	}
 	return nil

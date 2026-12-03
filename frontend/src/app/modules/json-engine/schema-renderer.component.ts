@@ -1,3 +1,4 @@
+import { ResourceErrorComponent } from '../../shared/resource-error/resource-error.component';
 import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal, TemplateRef, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -12,7 +13,7 @@ import { RecycleViewComponent, type RecycleRow, type RowAction, type RecycleActi
 import { fieldDefinition, filterEntities, formatField, normalizeDictionaryState, type DictionarySchema, type Definition, type Entity, type Tab } from './schema';
 @Component({
     selector: 'app-schema-renderer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [FormsModule, NgTemplateOutlet, NzButtonModule, NzInputModule, NzSelectModule, NzBadgeModule, NzTabsModule, NzAlertModule, NzSpinModule, RecycleViewComponent],
+    imports: [ResourceErrorComponent, FormsModule, NgTemplateOutlet, NzButtonModule, NzInputModule, NzSelectModule, NzBadgeModule, NzTabsModule, NzAlertModule, NzSpinModule, RecycleViewComponent],
     templateUrl: './schema-renderer.component.html', styleUrl: './schema-renderer.component.css'
 })
 export class SchemaRendererComponent {

@@ -27,15 +27,28 @@ type Service struct {
 	hashSlots   chan struct{}
 }
 
-// Serialize auth mutations, including enterprise lifecycle operations, across processes.
-// Never perform network calls or password hashing while holding this lock.
-func (s *Service) transaction(ctx context.Context, fn func(*gorm.DB) error) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", int64(721905611)).Error; err != nil {
+// All access mutations acquire the exclusive lock; readers acquire the shared
+// lock for the entire authorization and domain read. Never upgrade a reader
+// to a writer, perform network I/O or hash passwords while holding the lock.
+const authLockKey int64 = 721905611
+
+func accessTransaction(ctx context.Context, db *gorm.DB, key int64, read bool, fn func(*gorm.DB) error) error {
+	query := "SELECT pg_advisory_xact_lock(?)"
+	if read {
+		query = "SELECT pg_advisory_xact_lock_shared(?)"
+	}
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(query, key).Error; err != nil {
 			return err
 		}
 		return fn(tx)
 	})
+}
+func (s *Service) transaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return accessTransaction(ctx, s.db, authLockKey, false, fn)
+}
+func (s *Service) readTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return accessTransaction(ctx, s.db, authLockKey, true, fn)
 }
 func (s *Service) bootstrap(ctx context.Context) error {
 	// Compute password hash only when configured; existing credentials are never overwritten.
@@ -209,24 +222,26 @@ func (s *Service) principal(tx *gorm.DB, uid uuid.UUID, selected *uuid.UUID, res
 	return p, nil
 }
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
-	var p Principal
-	err := s.transaction(ctx, func(tx *gorm.DB) error {
-		var e error
-		p, e = s.resolve(tx, tokenHash(token))
-		if e != nil {
-			return e
-		}
-		if err := checkRequestContext(ctx, p); err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		return tx.Model(&Session{}).Where("id = ? AND last_activity_at < ?", p.SessionID, now.Add(-time.Minute)).Update("last_activity_at", now).Error
-	})
-	return p, err
+	var result Principal
+	err := s.withReader(ctx, token, func(_ *gorm.DB, p Principal) error { result = p; return nil })
+	return result, err
 }
 func (s *Service) withActor(ctx context.Context, token string, fn func(*gorm.DB, Principal) error) error {
-	return s.transaction(ctx, func(tx *gorm.DB) error {
-		p, err := s.resolve(tx, tokenHash(token))
+	return s.authorized(ctx, token, false, fn)
+}
+
+// The only allowed write in a reader transaction is the session activity touch.
+// The callback must not change data, permissions, sessions or organization context.
+func (s *Service) withReader(ctx context.Context, token string, fn func(*gorm.DB, Principal) error) error {
+	return s.authorized(ctx, token, true, fn)
+}
+func (s *Service) authorized(ctx context.Context, token string, read bool, fn func(*gorm.DB, Principal) error) error {
+	hash := tokenHash(token)
+	if hash == "" {
+		return ErrUnauthorized
+	}
+	return accessTransaction(ctx, s.db, authLockKey, read, func(tx *gorm.DB) error {
+		p, err := s.resolve(tx, hash)
 		if err != nil {
 			return err
 		}
@@ -234,6 +249,8 @@ func (s *Service) withActor(ctx context.Context, token string, fn func(*gorm.DB,
 			return err
 		}
 		now := time.Now().UTC()
+		// Concurrent requests in one session can contend on this row only when
+		// the minute-based activity timestamp needs updating.
 		if err := tx.Model(&Session{}).Where("id = ? AND last_activity_at < ?", p.SessionID, now.Add(-time.Minute)).Update("last_activity_at", now).Error; err != nil {
 			return err
 		}
@@ -315,7 +332,7 @@ func truncate(v string, n int) string {
 }
 func (s *Service) Sessions(ctx context.Context, token string) ([]Session, error) {
 	out := []Session{}
-	err := s.withActor(ctx, token, func(tx *gorm.DB, p Principal) error {
+	err := s.withReader(ctx, token, func(tx *gorm.DB, p Principal) error {
 		return tx.Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", p.User.ID, time.Now().UTC()).Order("created_at DESC").Limit(200).Find(&out).Error
 	})
 	return out, err

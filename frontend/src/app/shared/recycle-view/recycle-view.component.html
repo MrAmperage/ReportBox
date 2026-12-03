@@ -13,7 +13,7 @@
               @if (first && openable()) { <button type="button" class="open-row rb-ellipsis" [title]="cell.text" (click)="opened.emit(row.id)">@if(cell.active !== undefined){<nz-badge [nzStatus]="cell.active ? 'success' : 'default'" [nzText]="cell.text"/>}@else{ {{cell.text}} }</button> }
               @else if (cell.active !== undefined) { <nz-badge [nzStatus]="cell.active ? 'success' : 'default'" [nzText]="cell.text" /> }
               @else { <span class="value rb-ellipsis" [title]="cell.text">{{cell.text}}</span> }
-              @if (cell.secondary) { <span class="secondary rb-ellipsis" [title]="cell.secondary">{{cell.secondary}}</span> }
+              @if (cell.secondary) { <span class="rb-hint rb-ellipsis" [title]="cell.secondary">{{cell.secondary}}</span> }
             </div>
           }
           @if (showActions()) { <div role="cell" class="actions">
@@ -25,7 +25,7 @@
                   <li nz-menu-item [nzDanger]="action.danger ?? false" (click)="chosen.emit({row: row.id, action: action.id})">{{action.label}}</li>
                 }
               </ul></nz-dropdown-menu>
-            } @else { <span class="secondary rb-ellipsis">—</span> }
+            } @else { <span class="rb-hint rb-ellipsis">—</span> }
           </div> }
         </div>
       </cdk-virtual-scroll-viewport> }
