@@ -14,11 +14,3 @@ export const GuestGuard: CanActivateFn = async () => {
     await auth.Initialize();
     return !auth.IsAuthenticated() || router.createUrlTree(['/']);
 };
-export const PermissionGuard: CanActivateFn = async route => {
-    const auth = inject(AuthenticationService);
-    const router = inject(Router);
-    await auth.Initialize();
-    if (!auth.IsAuthenticated()) return router.createUrlTree(['/login']);
-    const required = route.data['permissions'] as readonly string[] | undefined;
-    return !!required?.length && required.every(code => auth.Has(code)) || router.createUrlTree(['/']);
-};

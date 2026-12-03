@@ -1,3 +1,7 @@
+import { provideJsonEngineSourceRegistry, provideJsonEngineSources } from '../../modules/json-engine/registry/source.providers';
+import { enterpriseSources } from '../../modules/enterprise/sources';
+import { authenticationSources } from '../../modules/authentication/sources';
+import { DraftProtectionService } from '../../services/drafts/draft-protection.service';
 import { DataStoreConnection, DataStoreRegistry } from '../../services/data-store/data-store';
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, viewChild } from '@angular/core';
@@ -19,12 +23,13 @@ import { WorkspaceSectionComponent } from './workspace-section.component';
 
 const loadSchema = () => import('../../modules/json-engine/json-engine.component').then(m=>m.JsonEngineComponent);
 @Component({
-    standalone: true, selector: 'app-session-workspace', providers: [DataStoreRegistry],
+    standalone: true, selector: 'app-session-workspace', providers: [DataStoreRegistry, provideJsonEngineSourceRegistry(), provideJsonEngineSources(enterpriseSources), provideJsonEngineSources(authenticationSources)],
     imports: [NzLayoutModule,NzSpinModule,NzAlertModule,NzButtonModule,WorkspaceHeaderComponent,WorkspaceSidebarComponent,WorkspaceSectionComponent],
     changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './shell.component.html', styleUrl: './shell.component.css',
 })
 export class SessionWorkspaceComponent {
     readonly auth = inject(AuthenticationService);
+    private readonly drafts = inject(DraftProtectionService);
     private readonly route = inject(ActivatedRoute);
     private readonly media = inject(DOCUMENT).defaultView?.matchMedia('(max-width: 767px)');
     readonly mobile = signal(this.media?.matches ?? false);
@@ -50,7 +55,7 @@ export class SessionWorkspaceComponent {
     ToggleNavigation(): void { this.collapsed.update(value => !value); }
     CloseMobileNavigation(): void { if (this.mobile() && !this.collapsed()) { this.collapsed.set(true); this.header()?.FocusNavigationToggle(); } }
     async Logout(): Promise<void> {
-        if (this.pending()) return;
+        if (this.pending() || !this.drafts.confirmLeave()) return;
         this.pending.set(true);
         try { await this.auth.Logout(); } catch { /* Login shows unconfirmed logout warning. */ }
         finally { this.pending.set(false); }

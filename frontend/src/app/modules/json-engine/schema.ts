@@ -103,11 +103,12 @@ export function formatField(value: unknown, field: FieldDefinition | undefined):
     }
     return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '—';
 }
+const dictionaryCollator = new Intl.Collator('ru', { numeric: true });
 export function filterEntities(rows: readonly Entity[], schema: DictionarySchema, query: string, filters: Readonly<Record<string, string>>, sort: string, direction: number): Entity[] {
     const term = query.trim().toLocaleLowerCase('ru');
     const result = rows.filter(row => (!term || !schema.search.length || schema.search.some(key => String(row[key] ?? '').toLocaleLowerCase('ru').includes(term))) && schema.filters.every(key => !filters[key] || filters[key] === 'all' || row[key] === (filters[key] === 'active')));
     if (schema.columns.some(c => c.field === sort && c.sortable))
-        result.sort((a, b) => direction * ((typeof a[sort] === 'number' && typeof b[sort] === 'number' ? Number(a[sort]) - Number(b[sort]) : String(a[sort] ?? '').localeCompare(String(b[sort] ?? ''), 'ru', { numeric: true })) || a.id.localeCompare(b.id)));
+        result.sort((a, b) => direction * ((typeof a[sort] === 'number' && typeof b[sort] === 'number' ? Number(a[sort]) - Number(b[sort]) : dictionaryCollator.compare(String(a[sort] ?? ''), String(b[sort] ?? ''))) || a.id.localeCompare(b.id)));
     return result;
 }
 /** Retain only controls that are still present in the active schema. */

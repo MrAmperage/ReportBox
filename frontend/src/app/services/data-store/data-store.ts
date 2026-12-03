@@ -32,6 +32,8 @@ import {
 } from "./entity-state";
 import { StoreLeases } from "./lease-registry";
 
+const collectionCollator = new Intl.Collator("ru");
+
 export interface DataStoreSource {
   /** Canonical scope-specific same-origin resource URL. GET returns a complete array. */
   url: string;
@@ -239,7 +241,7 @@ export class DataStoreRegistry {
           String((row as unknown as Record<string, unknown>)[order] ?? "");
         return rows.sort(
           (a, b) =>
-            value(a).localeCompare(value(b), "ru") || a.id.localeCompare(b.id),
+            collectionCollator.compare(value(a), value(b)) || a.id.localeCompare(b.id),
         );
       };
       return new DataStore<Identified>(snapshot, entity, changes, sort);

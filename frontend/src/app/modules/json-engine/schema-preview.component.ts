@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
@@ -6,6 +6,9 @@ import { SchemaRendererComponent } from './schema-renderer.component';
 import { DictionaryFormComponent } from './dictionary-form.component';
 import { draftList, draftText, fieldDefinition, formForMode, validateSchema, type Draft, type Entity, type FormMode, type SchemaRecord } from './schema';
 import { previewFixture } from './preview-data';
+import { JSON_ENGINE_SOURCE_REGISTRY } from './registry/source.providers';
+import type { JsonEngineSourceRegistry } from './registry/source-registry';
+import { passwordConfirmationMessage, passwordValidationMessage } from '../../services/authentication/login-validation';
 import type { RecycleAction, RowAction } from '../../shared/recycle-view/recycle-view.component';
 
 /** Each node has independent synthetic rows and editor state. No network dependencies. */
@@ -25,15 +28,15 @@ class PreviewState {
         if (row['isSystem'] === true) return [];
         return this.record.schema.actions.filter(id => id !== 'create').map(id => ({ id, label: id === 'activity' ? (row['isActive'] === true ? 'Деактивировать' : 'Активировать') : this.record.definition.actions.find(a => a.key === id)?.label ?? id, danger: id === 'delete' || id === 'activity' && row['isActive'] === true }));
     };
-    constructor(readonly record: SchemaRecord, records: readonly SchemaRecord[], ancestors: ReadonlySet<string> = new Set()) {
-        this.fixture = previewFixture(record.definition); this.rows.set(structuredClone(this.fixture.rows));
+    constructor(readonly record: SchemaRecord, records: readonly SchemaRecord[], registry: JsonEngineSourceRegistry, ancestors: ReadonlySet<string> = new Set()) {
+        this.fixture = registry.get(record.schema.source)?.preview?.() ?? previewFixture(record.definition); this.rows.set(structuredClone(this.fixture.rows));
         const path = new Set([...ancestors, record.id]);
         if (path.size >= 8) return;
         for (const block of record.schema.profile.tabs.flatMap(tab => tab.blocks)) {
             if (block.kind !== 'relation' || !block.relation) continue;
             const source = record.definition.relations.find(r=>r.key===block.relation)?.source;
             const linked = records.find(r => r.id === block.schemaId && r.schema.source === source);
-            if (linked && !path.has(linked.id) && validateSchema(linked.schema, linked.definition)) this.children.set(block.relation, new PreviewState(linked, records, path));
+            if (linked && !path.has(linked.id) && validateSchema(linked.schema, linked.definition)) this.children.set(block.relation, new PreviewState(linked, records, registry, path));
         }
     }
     get canCreate(): boolean { return this.record.schema.actions.includes('create'); }
@@ -65,12 +68,12 @@ class PreviewState {
             const m = fieldDefinition(this.record.definition, f.field); if (!m) continue;
             const text = draftText(d, f.field);
             if (m.required && !text.trim() && m.type !== 'multiselect') { this.error.set('Заполните обязательные поля.'); return; }
-            if (m.type === 'password' && (Array.from(text).length < 4 || new TextEncoder().encode(text).length > 1024 || text.includes('\0'))) { this.error.set('Введите допустимый пароль длиной не менее 4 символов.'); return; }
+            if (m.type === 'password') { const message = passwordValidationMessage(text); if (message) { this.error.set(message); return; } }
             if (m.type !== 'password' && m.maxLength > 0 && Array.from(text).length > m.maxLength) { this.error.set('Проверьте длину полей.'); return; }
             if (m.type === 'reference' && !this.fixture.options[f.field]?.some(o => o.value === text)) { this.error.set('Выберите значение из списка.'); return; }
             if (m.type === 'multiselect' && draftList(d, f.field).some(v => !this.fixture.options[f.field]?.some(o => o.value === v))) { this.error.set('Проверьте выбранные значения.'); return; }
         }
-        if (this.fields().some(f => f.field === 'confirmation') && draftText(d, 'password') !== draftText(d, 'confirmation')) { this.error.set('Пароли не совпадают.'); return; }
+        if (this.fields().some(f => f.field === 'confirmation')) { const message = passwordConfirmationMessage(draftText(d, 'password'), draftText(d, 'confirmation')); if (message) { this.error.set(message); return; } }
         if (e.mode !== 'password') {
             const values: Record<string, unknown> = {};
             for (const f of this.record.definition.fields.filter(f => f.editable && f.type !== 'password')) values[f.key] = f.type === 'multiselect' ? [...draftList(d, f.key)] : draftText(d, f.key);
@@ -99,5 +102,6 @@ class PreviewState {
 export class SchemaPreviewComponent {
     readonly record = input.required<SchemaRecord>();
     readonly records = input.required<readonly SchemaRecord[]>();
-    readonly root = computed(() => new PreviewState(this.record(), this.records()));
+    private readonly registry = inject(JSON_ENGINE_SOURCE_REGISTRY);
+    readonly root = computed(() => new PreviewState(this.record(), this.records(), this.registry));
 }

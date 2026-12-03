@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NzButtonModule } from 'ng-zorro-antd/button';
@@ -9,8 +9,9 @@ import { NzTabsModule } from 'ng-zorro-antd/tabs';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzSpinModule } from 'ng-zorro-antd/spin';
+import { DraftProtectionService } from '../../services/drafts/draft-protection.service';
 import { ManagementBase } from '../management/management-base';
-import { jsonEngineSources } from './json-engine-sources';
+
 import { SchemaPreviewComponent } from './schema-preview.component';
 import { displayable, validateSchema, attachDefinition, type Block, type Column, type DictionarySchema, type DisplayField, type SchemaRecord, type StoredSchemaRecord, type Tab } from './schema';
 const url = '/api/schemas';
@@ -18,8 +19,8 @@ const copy = <T>(v: T): T => structuredClone(v);
 @Component({ selector: 'app-schema-designer', standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, imports: [NgTemplateOutlet, FormsModule, NzButtonModule, NzInputModule, NzSelectModule, NzSwitchModule, NzTabsModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaPreviewComponent], templateUrl: './schema-designer.component.html', styleUrl: './schema-designer.component.css' })
 export class SchemaDesignerComponent extends ManagementBase {
     readonly records = this.list<StoredSchemaRecord>(() => this.has('schema.manage') ? { url, events: ['schema.changed'], entityReads: true } : null);
-    readonly sources = computed(() => jsonEngineSources.list().flatMap(d => d.metadata ? [d.metadata] : []));
-    readonly schemaRecords = computed(() => this.records.rows().flatMap(r => {const view = attachDefinition(r,jsonEngineSources.metadata,true);return view ? [view] : [];}));
+    readonly sources = computed(() => this.sourceRegistry.list().flatMap(d => d.metadata ? [d.metadata] : []));
+    readonly schemaRecords = computed(() => this.records.rows().flatMap(r => {const view = attachDefinition(r,this.sourceRegistry.metadata,true);return view ? [view] : [];}));
     readonly newSource = signal('');
     readonly nameDraft = signal('');
     readonly selected = signal<SchemaRecord | null>(null);
@@ -40,7 +41,9 @@ export class SchemaDesignerComponent extends ManagementBase {
     readonly confirmDelete = signal(false);
     readonly confirmDiscard = signal(false);
     constructor() {
-        super(); effect(() => {
+        super();
+        inject(DraftProtectionService).register(() => this.dirty() || this.saving(), this.owner);
+        effect(() => {
             const rows = this.schemaRecords(); untracked(() => {
                 const current = this.selected();
                 if (current?.id && !this.dirty() && !this.saving()) {
@@ -162,7 +165,7 @@ export class SchemaDesignerComponent extends ManagementBase {
         const name = this.nameDraft().trim(), schema = copy(d), raw = this.raw();
         const request = r.id ? this.http.put<StoredSchemaRecord>(`${url}/${r.id}`, {name,schema}) : this.http.post<StoredSchemaRecord>(url, {name,schema});
         this.mutate(request, v => {
-            const record = attachDefinition(v as StoredSchemaRecord,jsonEngineSources.metadata);
+            const record = attachDefinition(v as StoredSchemaRecord,this.sourceRegistry.metadata);
             if (!record) {this.records.reset();return;}
             if (JSON.stringify(this.draft()) === JSON.stringify(schema) && this.nameDraft().trim() === name && this.raw() === raw) this.load(record);
             else {this.selected.set(record);this.baseline.set(JSON.stringify([record.name,record.schema]));this.baselineRaw.set(JSON.stringify(record.schema,null,4));}
