@@ -59,7 +59,10 @@ import { findSection, flattenSections, type NavigationGroup, type NavigationNode
     styles: [`
         :host{display:block;height:100%;min-height:0;background:#18283c;border-right:1px solid #24364a}
         .navigation{height:100%;display:flex;flex-direction:column;min-height:0}
-        .menu{flex:1;overflow:auto;padding-top:12px;border-inline-end:0;background:#18283c}
+        .menu{flex:1;overflow:auto;margin-top:0;padding-top:0;border-inline-end:0;background:#18283c}
+        .menu > li[nz-menu-item]:first-child{margin-top:0}
+        /* NG-ZORRO renders the group title inside its own component. Scope the override to the first root group. */
+        :host ::ng-deep .menu > li[nz-submenu]:first-child > .ant-menu-submenu-title{margin-top:0}
         .navigation-footer{padding:12px 8px;border-top:1px solid #3a4b60}
         .collapse{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;color:#e1e8f0}
         a{color:inherit}.collapse:hover{color:#fff;background:#263a51}
