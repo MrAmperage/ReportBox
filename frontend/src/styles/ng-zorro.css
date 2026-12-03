@@ -1,0 +1,9 @@
+/* Explicit application overrides, not a global replacement of the library theme. */
+nz-select.rb-select-full { width: 100%; }
+
+/* The first root row starts directly below Header in both sidebar modes.
+   NG-ZORRO creates the submenu title in its own view; scope to this sidebar. */
+app-workspace-sidebar .rb-workspace-menu > li[nz-menu-item]:first-child,
+app-workspace-sidebar .rb-workspace-menu > li[nz-submenu]:first-child > .ant-menu-submenu-title {
+    margin-top: 0;
+}

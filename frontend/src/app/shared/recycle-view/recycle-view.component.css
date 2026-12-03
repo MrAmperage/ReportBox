@@ -1,0 +1,122 @@
+:host {
+    display: block;
+    min-width: 0;
+}
+
+.surface {
+    overflow: hidden;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+.table {
+    min-width: 720px;
+}
+
+.table.single-column {
+    min-width: 0;
+}
+
+.line {
+    display: grid;
+    align-items: center;
+    gap: var(--reportbox-space-3);
+    padding: 0 var(--reportbox-space-4);
+}
+
+.heading {
+    height: 44px;
+    background: var(--reportbox-background);
+    border-bottom: 1px solid var(--reportbox-border);
+    font-weight: 500;
+    color: var(--reportbox-ink);
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
+}
+
+.viewport {
+    height: clamp(192px,calc(100dvh - 260px),850px);
+    width: 100%;
+    outline-offset: -2px;
+    scrollbar-gutter: stable;
+}
+
+.data-row {
+    height: 64px;
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--reportbox-row-border);
+}
+
+.data-row:hover {
+    background: #f8faff;
+}
+
+.cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    gap: 3px;
+}
+
+.value {
+    font-weight: 500;
+}
+
+.open-row {
+    display: block;
+    text-align: left;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--reportbox-link);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.open-row:hover {
+    text-decoration: underline;
+}
+
+.secondary {
+    font-size: var(--reportbox-font-xs);
+    color: var(--reportbox-muted);
+}
+
+.actions,.actions-heading {
+    text-align: right;
+}
+
+.footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--reportbox-space-3);
+    min-height: 44px;
+    padding: var(--reportbox-space-2) var(--reportbox-space-4);
+    border-top: 1px solid var(--reportbox-border);
+    color: var(--reportbox-muted);
+    font-size: var(--reportbox-font-sm);
+}
+
+.notice {
+    display: flex;
+    align-items: center;
+    gap: var(--reportbox-space-2);
+    padding: var(--reportbox-space-3);
+}
+
+.notice nz-alert {
+    flex: 1;
+}
+
+nz-empty {
+    margin: var(--reportbox-space-4);
+}
+
+.viewport:focus-visible {
+    outline: 2px solid var(--reportbox-blue);
+}

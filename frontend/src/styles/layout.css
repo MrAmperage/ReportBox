@@ -1,0 +1,22 @@
+/* Shared layouts are opt-in; do not constrain full-screen map views. */
+.rb-page { padding: var(--reportbox-space-6); min-width: 0; }
+.rb-section-state { padding: var(--reportbox-space-6); }
+.rb-fullscreen-loading {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: var(--reportbox-background);
+}
+.rb-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--reportbox-space-3);
+    flex-wrap: wrap;
+}
+.rb-controls { display: flex; gap: var(--reportbox-space-2); flex-wrap: wrap; }
+.rb-controls.rb-controls-nowrap { flex-wrap: nowrap; }
+.rb-spacer { flex: 1; }
+@media (max-width: 767px) {
+    .rb-page, .rb-section-state { padding: var(--reportbox-space-4); }
+}

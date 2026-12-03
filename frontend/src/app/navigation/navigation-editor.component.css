@@ -1,1 +1,101 @@
-:host{display:block;min-width:0}.page{padding:24px;min-width:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}.heading h1{font-size:24px;line-height:32px;font-weight:600;margin:0;color:var(--reportbox-ink)}.heading h2{font-size:16px;font-weight:600;margin:0}.heading p{margin:4px 0 0;color:#626d7a}.controls{display:flex;gap:8px;flex-wrap:wrap}.editor-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:24px;margin-top:16px}.editor-layout aside{border-right:1px solid #e6e9ee;padding-right:16px;min-width:0}.editor-layout main{min-width:0}.menu-item{width:100%;border:0;background:transparent;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:8px 12px;color:inherit;cursor:pointer;overflow-wrap:anywhere}.menu-item.active{background:#e6f4ff;color:#0958d9}.menu-item:hover{background:#f0f5ff}.menu-item small,.field small{color:#626d7a}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.field{display:grid;gap:6px;min-width:0;font-weight:500}.field small{font-weight:400}.field nz-select{width:100%}.wide{grid-column:1/-1}nz-alert{display:block;margin-bottom:12px}@media(max-width:767px){.page{padding:16px}.editor-layout,.fields{grid-template-columns:minmax(0,1fr)}.editor-layout aside{border-right:0;border-bottom:1px solid #e6e9ee;padding-right:0;padding-bottom:16px}}
+:host {
+    display: block;
+    min-width: 0;
+}
+
+.heading {
+    margin-bottom: var(--reportbox-space-4);
+}
+
+.heading h2 {
+    font-size: var(--reportbox-font-lg);
+    font-weight: 600;
+    margin: 0;
+}
+
+.heading p {
+    margin: var(--reportbox-space-1) 0 0;
+    color: var(--reportbox-muted);
+}
+
+.editor-layout {
+    display: grid;
+    grid-template-columns: minmax(220px,280px) minmax(0,1fr);
+    gap: var(--reportbox-space-6);
+    margin-top: var(--reportbox-space-4);
+}
+
+.editor-layout aside {
+    border-right: 1px solid var(--reportbox-editor-border);
+    padding-right: var(--reportbox-space-4);
+    min-width: 0;
+}
+
+.editor-layout main {
+    min-width: 0;
+}
+
+.menu-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 2px;
+    padding: var(--reportbox-space-2) var(--reportbox-space-3);
+    color: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.menu-item.active {
+    background: var(--reportbox-selected);
+    color: var(--reportbox-link);
+}
+
+.menu-item:hover {
+    background: #f0f5ff;
+}
+
+.menu-item small,.field small {
+    color: var(--reportbox-muted);
+}
+
+.fields {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: var(--reportbox-space-4);
+}
+
+.field {
+    min-width: 0;
+    font-weight: 500;
+}
+
+.field small {
+    font-weight: 400;
+}
+
+.wide {
+    grid-column: 1/-1;
+}
+
+nz-alert {
+    display: block;
+    margin-bottom: var(--reportbox-space-3);
+}
+
+@media (max-width:767px) {
+    .editor-layout,.fields {
+        grid-template-columns: minmax(0,1fr);
+    }
+
+    .editor-layout aside {
+        border-right: 0;
+        border-bottom: 1px solid var(--reportbox-editor-border);
+        padding-right: 0;
+        padding-bottom: var(--reportbox-space-4);
+    }
+}

@@ -1,0 +1,22 @@
+/* Shared appearance, explicitly applied with rb- classes. */
+h1.rb-page-title, .rb-section-state h1 {
+    font-size: var(--reportbox-page-title-size);
+    line-height: var(--reportbox-page-title-line-height);
+    font-weight: 600;
+    margin: 0;
+    color: var(--reportbox-ink);
+}
+.rb-section-state h1 { margin-bottom: var(--reportbox-space-2); }
+.rb-section-state p { margin: 0; color: var(--reportbox-muted); }
+.rb-surface {
+    background: var(--reportbox-surface);
+    border: 1px solid var(--reportbox-border);
+    border-radius: var(--reportbox-radius-md);
+}
+.rb-form-grid { display: grid; gap: var(--reportbox-space-4); }
+.rb-form-field { display: grid; gap: var(--reportbox-field-gap); }
+.rb-form-field > label { font-weight: 500; }
+.rb-required { color: var(--reportbox-danger); }
+.rb-hint { color: var(--reportbox-muted); font-size: var(--reportbox-font-xs); }
+.rb-notice { margin-bottom: var(--reportbox-space-3); }
+.rb-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

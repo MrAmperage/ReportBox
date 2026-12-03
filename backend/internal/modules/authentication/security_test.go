@@ -33,7 +33,7 @@ func TestToken(t *testing.T) {
 }
 func TestScopeAndGrants(t *testing.T) {
 	id, other := uuid.New(), uuid.New()
-	p := Principal{User: User{EnterpriseID: &id}, Role: Role{Kind: kindCustom}, grants: map[string]bool{"user.read": true, "enterprise.read": true}}
+	p := Principal{User: User{EnterpriseID: &id}, Role: Role{Kind: kindCustom, EnterpriseID: &id}, ActiveEnterpriseID: &id, grants: map[string]bool{"user.read": true, "enterprise.read": true}}
 	if !p.AllowsEnterprise(id, "user.read") || p.AllowsEnterprise(other, "user.read") || p.AllowsEnterprise(id, "user.create") {
 		t.Fatal("tenant scope")
 	}
@@ -45,9 +45,22 @@ func TestScopeAndGrants(t *testing.T) {
 	if !s.canGrant(p, []string{"user.read"}) || s.canGrant(p, []string{"enterprise.read"}) || s.canGrant(p, []string{"user.create"}) || s.canGrant(p, []string{"missing.permission"}) {
 		t.Fatal("permission delegation")
 	}
+	for _, roleEnterprise := range []*uuid.UUID{nil, &other} {
+		invalid := p
+		invalid.Role.EnterpriseID = roleEnterprise
+		if invalid.AllowsEnterprise(id, "user.read") || invalid.AllowsEnterprise(other, "user.read") {
+			t.Fatal("inconsistent tenant membership must deny access")
+		}
+	}
 	p.Role.Kind = kindSystem
 	if p.AllowsEnterprise(id, "user.read") {
-		t.Fatal("system must not imply tenant data access")
+		t.Fatal("invalid system membership must deny access")
+	}
+	p.User.EnterpriseID = nil
+	p.Role.EnterpriseID = nil
+	p.ActiveEnterpriseID = nil
+	if p.AllowsEnterprise(id, "user.read") {
+		t.Fatal("global system must not imply tenant data access")
 	}
 }
 func TestValidationAndRedaction(t *testing.T) {

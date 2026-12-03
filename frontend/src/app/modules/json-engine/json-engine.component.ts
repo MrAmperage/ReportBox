@@ -17,7 +17,7 @@ type Editor = { action: string; target: Entity | null; schemaId: string; schema:
 const unavailable = 'Действие сейчас недоступно. Обновите сведения и проверьте полномочия.';
 
 /** One owner for list, profile, form, mutations and related views. Domain rules live in the source registration. */
-@Component({ standalone: true, selector: 'app-json-engine', imports: [NgComponentOutlet, NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './json-engine.component.html', styleUrl: '../management/management.css' })
+@Component({ standalone: true, selector: 'app-json-engine', imports: [NgComponentOutlet, NzButtonModule, NzModalModule, NzAlertModule, NzSpinModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush, templateUrl: './json-engine.component.html', styleUrl: './json-engine.component.css' })
 export class JsonEngineComponent extends ManagementBase {
     readonly schemaId = input.required<string>();
     readonly expectedSource = input<string>();

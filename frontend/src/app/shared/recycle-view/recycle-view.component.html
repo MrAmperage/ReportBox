@@ -1,0 +1,40 @@
+<div class="surface rb-surface">
+  <div class="table-scroll">
+    <div class="table" [class.single-column]="!showActions()" [style.min-width.px]="minWidth()" role="table" [attr.aria-label]="label()" [attr.aria-rowcount]="ready() ? rows().length + 1 : -1">
+      <div class="heading line" role="row" [style.grid-template-columns]="columns()">
+        @for (title of headers(); track $index) { <div role="columnheader">{{title}}</div> }
+        @if (showActions()) { <div role="columnheader" class="actions-heading">Действия</div> }
+      </div>
+      @if (rows().length) { <cdk-virtual-scroll-viewport class="viewport" [style.height]="viewportHeight()" [itemSize]="64" [minBufferPx]="256" [maxBufferPx]="512" role="rowgroup" tabindex="0" [attr.aria-label]="'Список: ' + label()">
+        <div *cdkVirtualFor="let row of rows(); let i = index; trackBy: trackRow; templateCacheSize: 24" class="line data-row" role="row"
+            [attr.aria-rowindex]="i + 2" [style.grid-template-columns]="columns()">
+          @for (cell of row.cells; track $index; let first = $first) {
+            <div class="cell" role="cell">
+              @if (first && openable()) { <button type="button" class="open-row rb-ellipsis" [title]="cell.text" (click)="opened.emit(row.id)">@if(cell.active !== undefined){<nz-badge [nzStatus]="cell.active ? 'success' : 'default'" [nzText]="cell.text"/>}@else{ {{cell.text}} }</button> }
+              @else if (cell.active !== undefined) { <nz-badge [nzStatus]="cell.active ? 'success' : 'default'" [nzText]="cell.text" /> }
+              @else { <span class="value rb-ellipsis" [title]="cell.text">{{cell.text}}</span> }
+              @if (cell.secondary) { <span class="secondary rb-ellipsis" [title]="cell.secondary">{{cell.secondary}}</span> }
+            </div>
+          }
+          @if (showActions()) { <div role="cell" class="actions">
+            @if (row.actions.length) {
+              <button nz-button nzType="text" nz-dropdown [nzDropdownMenu]="menu" nzTrigger="click" nzPlacement="bottomRight"
+                [attr.aria-label]="'Действия: ' + row.cells[0].text"><nz-icon nzType="ellipsis" /></button>
+              <nz-dropdown-menu #menu="nzDropdownMenu"><ul nz-menu [nzSelectable]="false">
+                @for (action of row.actions; track action.id) {
+                  <li nz-menu-item [nzDanger]="action.danger ?? false" (click)="chosen.emit({row: row.id, action: action.id})">{{action.label}}</li>
+                }
+              </ul></nz-dropdown-menu>
+            } @else { <span class="secondary rb-ellipsis">—</span> }
+          </div> }
+        </div>
+      </cdk-virtual-scroll-viewport> }
+    </div>
+  </div>
+  @if (!rows().length && ready() && !busy() && !error()) { <nz-empty [nzNotFoundContent]="empty()" /> }
+  @if (error()) { <div class="notice"><nz-alert nzType="error" nzShowIcon [nzMessage]="error()" /><button nz-button (click)="retry.emit()">Повторить</button></div> }
+  <div class="footer">
+    <span>Показано: {{rows().length}}</span>
+    @if (busy()) { <nz-spin nzSimple nzSize="small" /><span>Загрузка…</span> }
+  </div>
+</div>
