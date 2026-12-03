@@ -107,7 +107,7 @@
 
 .profile-role {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--reportbox-space-1);
     color: var(--reportbox-muted);
     font-size: var(--reportbox-font-sm);
@@ -116,8 +116,11 @@
 }
 
 .profile-role nz-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    line-height: 20px;
+    line-height: 1;
 }
 
 .profile-panel {

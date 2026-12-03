@@ -47,3 +47,17 @@ test('Profile wraps long identity values and stacks context on narrow screens', 
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
     assert.match(main, /provideNzIcons\(\[[^\]]*RightOutline/);
 });
+
+
+test('Profile role icon and label are vertically centered without baseline offsets', () => {
+    const css = read('css');
+    const role = css.match(/\.profile-role\s*\{([^}]*)\}/s)?.[1] ?? '';
+    const icon = css.match(/\.profile-role nz-icon\s*\{([^}]*)\}/s)?.[1] ?? '';
+    assert.match(role, /display:\s*flex\s*;/);
+    assert.match(role, /align-items:\s*center\s*;/);
+    assert.match(icon, /display:\s*inline-flex\s*;/);
+    assert.match(icon, /align-items:\s*center\s*;/);
+    assert.match(icon, /justify-content:\s*center\s*;/);
+    assert.match(icon, /flex-shrink:\s*0\s*;/);
+    assert.match(icon, /line-height:\s*1\s*;/);
+});
