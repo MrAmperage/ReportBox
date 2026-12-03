@@ -15,9 +15,12 @@ export interface Option {
     key: string;
     label: string;
     source?: string;
+    scope?: 'organization';
 }
 export interface Definition {
     code: string;
+    /** Alternate context of the same source; omitted for its default context. */
+    scope?: 'organization';
     name: string;
     createLabel?: string;
     fields: FieldDefinition[];
@@ -48,6 +51,7 @@ export interface Tab {
 export interface DictionarySchema {
     type: 'dictionary';
     source: string;
+    scope?: 'organization';
     title: string;
     columns: Column[];
     search: string[];
@@ -127,8 +131,8 @@ function onlyKeys(value: unknown, allowed: readonly string[]): boolean {
 // Validate presentation data on the client before any rendering or data access.
 export function validateSchema(s: DictionarySchema, d: Definition): boolean {
     try {
-        if (!onlyKeys(s, ['type', 'source', 'title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
-            s.type !== 'dictionary' || s.source !== d.code || !onlyKeys(s.profile, ['titleField', 'tabs']) ||
+        if (!onlyKeys(s, ['type', 'source', 'scope', 'title', 'columns', 'search', 'filters', 'profile', 'form', 'actions']) ||
+            s.type !== 'dictionary' || s.source !== d.code || s.scope !== d.scope || !onlyKeys(s.profile, ['titleField', 'tabs']) ||
             !Array.isArray(s.columns) || !s.columns.every(c => onlyKeys(c, ['field', 'label', 'width', 'sortable'])) ||
             !Array.isArray(s.form) || !s.form.every(f => onlyKeys(f, ['field', 'label'])) ||
             !Array.isArray(s.profile.tabs) || !s.profile.tabs.every(t => onlyKeys(t, ['id', 'label', 'blocks']) && Array.isArray(t.blocks) && t.blocks.every(b =>
@@ -150,13 +154,15 @@ export function validateSchema(s: DictionarySchema, d: Definition): boolean {
 }
 
 /** Attach only trusted local metadata. Unknown source or malformed JSON never enters the renderer. */
-export function attachDefinition(record: StoredSchemaRecord, lookup: (key: string) => Definition | undefined, repair = false): SchemaRecord | null {
+export function attachDefinition(record: StoredSchemaRecord, lookup: (key: string, scope?: 'organization') => Definition | undefined, repair = false): SchemaRecord | null {
     const raw = record.schema;
     if (!raw || typeof raw !== 'object' || !('source' in raw) || typeof raw.source !== 'string') return null;
-    const definition = lookup(raw.source);
+    const scope = 'scope' in raw ? raw.scope : undefined;
+    if (scope !== undefined && scope !== 'organization') return null;
+    const definition = lookup(raw.source, scope);
     if (!definition) return null;
     if (validateSchema(raw as DictionarySchema, definition)) return {...record,schema:raw as DictionarySchema,definition};
     if (!repair) return null;
     // Preserve the original raw text for repair; never execute it as a presentation.
-    return {...record,definition,invalidDocument:raw,schema:{type:'dictionary',source:definition.code,title:'',columns:[],search:[],filters:[],profile:{titleField:'',tabs:[]},form:[],actions:[]}};
+    return {...record,definition,invalidDocument:raw,schema:{type:'dictionary',source:definition.code,...(definition.scope ? {scope:definition.scope} : {}),title:'',columns:[],search:[],filters:[],profile:{titleField:'',tabs:[]},form:[],actions:[]}};
 }

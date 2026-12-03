@@ -29,7 +29,7 @@ export class NavigationEditorComponent extends ManagementBase {
     readonly selected=computed(()=>this.draft().find(i=>i.id===this.selectedId())??null);
     readonly dirty=computed(()=>JSON.stringify(this.draft())!==this.baseline());
     readonly schemaRecords=computed(()=>this.schemas.rows().flatMap(r=>{const view=attachDefinition(r,this.sourceRegistry.metadata);return view?[view]:[];}));
-    readonly targets=computed<SchemaMenuTarget[]>(()=>this.schemaRecords().flatMap(r=>{const d=this.sourceRegistry.get(r.schema.source);return d&&d.scope!=='organization'&&!d.lookupOnly?[{id:r.id,scope:d.scope,permission:d.permission}]:[];}));
+    readonly targets=computed<SchemaMenuTarget[]>(()=>this.schemaRecords().flatMap(r=>{const d=this.sourceRegistry.get(r.schema.source, r.schema.scope);return d&&d.scope!=='organization'&&!d.lookupOnly?[{id:r.id,scope:d.scope,permission:d.permission}]:[];}));
     readonly valid=computed(()=>this.config.ready()&&!this.config.error()&&this.schemas.ready()&&!this.schemas.error()&&this.catalog.ready()&&!this.catalog.error()&&validMenu(this.draft(),componentRegistry,this.targets(),this.catalog.rows()));
     readonly confirmDelete=signal(false);
     readonly icons=menuIcons;

@@ -4,7 +4,7 @@ export type ReportBoxEventMap = {
     'navigation.changed': EntityChanged;
     'schema.changed': EntityChanged;
     'schema.organizations.changed': EntityChanged;
-    'schema.administrators.changed': EntityChanged;
+    'schema.users.organization.changed': EntityChanged;
     'schema.users.changed': EntityChanged;
     'schema.roles.changed': EntityChanged;
     'enterprise.admin.changed': EntityChanged & { enterpriseId: string };

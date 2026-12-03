@@ -17,7 +17,7 @@ type NavigationSchemaInfo struct {
 	Name       string
 }
 
-// Dependency ensures schema conversion finishes before navigation startup.
+// Explicit dependency on the owner module.
 func NewNavigationSchemas(_ *service) *NavigationSchemas { return &NavigationSchemas{} }
 
 func (s *NavigationSchemas) RootSchemas(tx *gorm.DB) (map[uuid.UUID]NavigationSchemaInfo, error) {
@@ -31,9 +31,9 @@ func (s *NavigationSchemas) RootSchemas(tx *gorm.DB) (map[uuid.UUID]NavigationSc
 		if err != nil {
 			return nil, err
 		}
-		d, ok := sources[info.Source]
-		// Administrators need the selected organization and cannot be a root section.
-		if !ok || d.RelatedOnly {
+		d := info.Policy
+		// Related contexts need a selected organization, not a root section.
+		if d.RelatedOnly {
 			continue
 		}
 		scope := "enterprise"

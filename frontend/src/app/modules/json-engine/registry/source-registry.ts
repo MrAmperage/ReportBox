@@ -8,26 +8,31 @@ export function permitted(context: JsonEngineSourceContext, permissions: readonl
     const p = context.principal;
     return !!p?.user.isActive && p.user.enterpriseId === p.role.enterpriseId && permissions.every(code => p.permissions.includes(code));
 }
-function resourceURL(def: JsonEngineSourceDefinition, context: JsonEngineSourceContext): string | null {
-    if (!permitted(context, [def.permission])) return null;
+function accessOrganization(def: JsonEngineSourceDefinition, context: JsonEngineSourceContext): string | null | undefined {
+    if (!permitted(context, [def.permission])) return undefined;
     const p = context.principal!;
     const system = p.role.kind === 'system' && p.user.enterpriseId === null;
     let organizationId: string | null;
     switch (def.scope) {
         case 'global':
-            if (!system || context.organizationId !== undefined) return null;
+            if (!system || context.organizationId !== undefined) return undefined;
             organizationId = null;
             break;
         case 'organization':
-            if (!system || !validId(context.organizationId)) return null;
+            if (!system || !validId(context.organizationId)) return undefined;
             organizationId = context.organizationId;
             break;
         case 'enterprise':
-            if (p.role.kind === 'system' || !validId(p.user.enterpriseId) || (context.organizationId !== undefined && context.organizationId !== p.user.enterpriseId)) return null;
+            if (p.role.kind === 'system' || !validId(p.user.enterpriseId) || (context.organizationId !== undefined && context.organizationId !== p.user.enterpriseId)) return undefined;
             organizationId = p.user.enterpriseId;
             break;
-        default: return null;
+        default: return undefined;
     }
+    return organizationId;
+}
+function resourceURL(def: JsonEngineSourceDefinition, context: JsonEngineSourceContext): string | null {
+    const organizationId = accessOrganization(def, context);
+    if (organizationId === undefined) return null;
     const url = def.resource(organizationId);
     // Canonical API paths only, no query strings, fragments, dot segments or alternative origins.
     return /^\/api\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(url) ? url : null;
@@ -38,8 +43,8 @@ function resourceURL(def: JsonEngineSourceDefinition, context: JsonEngineSourceC
  */
 export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineSourceDefinition[]) {
     const byKey = new Map<string, JsonEngineSourceDefinition>();
-    for (const def of definitions) {
-        if (!keyPattern.test(def.key) || byKey.has(def.key) || !def.name.trim() || !def.permission || typeof def.resource !== 'function' || !def.events.length || new Set(def.events).size !== def.events.length) throw new Error(`Invalid dictionary source: ${def.key}`);
+    const validate = (def: JsonEngineSourceDefinition, alternate = false) => {
+        if (!keyPattern.test(def.key) || !def.name.trim() || !def.permission || typeof def.resource !== 'function' || !def.events.length || new Set(def.events).size !== def.events.length || !['global', 'enterprise', 'organization'].includes(def.scope) || (alternate && (def.scope !== 'organization' || !!def.organization))) throw new Error(`Invalid dictionary source: ${def.key}`);
         const actions = new Set<string>();
         for (const action of def.actions) {
             if (!keyPattern.test(action.key) || actions.has(action.key) || (action.suffix !== undefined && !keyPattern.test(action.suffix))) throw new Error(`Invalid dictionary action: ${def.key}/${action.key}`);
@@ -50,20 +55,39 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
             if (!keyPattern.test(relation.key) || relations.has(relation.key)) throw new Error(`Invalid dictionary relation: ${def.key}/${relation.key}`);
             relations.add(relation.key);
         }
-        if (def.schemaEvent && def.schemaEvent !== `schema.${def.key}.changed`) throw new Error(`Invalid schema event: ${def.key}`);
-        if (def.metadata && (!def.schemaEvent || def.lookupOnly || def.metadata.code !== def.key || def.metadata.name !== def.name ||
+        if (def.schemaEvent && def.schemaEvent !== `schema.${def.key}${alternate ? '.organization' : ''}.changed`) throw new Error(`Invalid schema event: ${def.key}`);
+        if (def.metadata && (!def.schemaEvent || def.lookupOnly || def.metadata.code !== def.key || def.metadata.name !== def.name || def.metadata.scope !== (alternate ? 'organization' : undefined) ||
             new Set(def.metadata.fields.map(f=>f.key)).size !== def.metadata.fields.length ||
             def.metadata.actions.some(a=>!def.actions.some(v=>v.key===a.key)) ||
-            def.metadata.relations.some(r=>!def.relations.some(v=>v.key===r.key && v.source===r.source)))) throw new Error(`Invalid source metadata: ${def.key}`);
+            def.metadata.relations.some(r=>!def.relations.some(v=>v.key===r.key && v.source===r.source && v.scope===r.scope)))) throw new Error(`Invalid source metadata: ${def.key}`);
+    };
+    for (const def of definitions) {
+        if (byKey.has(def.key)) throw new Error(`Invalid dictionary source: ${def.key}`);
+        validate(def);
+        if (def.organization) {
+            if (def.scope !== 'enterprise' || def.lookupOnly || !def.metadata || def.organization.key !== def.key || def.organization.name !== def.name || def.organization.resource !== def.resource || !def.organization.metadata) throw new Error(`Invalid organization context: ${def.key}`);
+            validate(def.organization, true);
+        }
         byKey.set(def.key, def);
     }
-    for (const def of byKey.values()) for (const relation of def.relations) {
-        const target = byKey.get(relation.source);
-        if (!target || target.lookupOnly) throw new Error(`Unknown related dictionary source: ${relation.source}`);
-    }
-    const get = (key: string) => byKey.get(key);
-    const source = (key: string, context: JsonEngineSourceContext, itemId?: string): DataStoreSource | null => {
+    const get = (key: string, scope?: 'organization'): JsonEngineSourceDefinition | undefined => scope === 'organization' ? byKey.get(key)?.organization : byKey.get(key);
+    const contexts = (key: string): JsonEngineSourceDefinition[] => {
         const def = get(key);
+        return def ? [def, ...(def.organization ? [def.organization] : [])] : [];
+    };
+    const allContexts = () => [...byKey.keys()].flatMap(contexts);
+    for (const def of allContexts()) for (const relation of def.relations) {
+        const target = get(relation.source, relation.scope);
+        if (!target || target.lookupOnly || (relation.scope !== target.metadata?.scope)) throw new Error(`Unknown related dictionary source: ${relation.source}`);
+    }
+    const resolve = (key: string, context: JsonEngineSourceContext): JsonEngineSourceDefinition | undefined => {
+        const system = context.principal?.role.kind === 'system';
+        const def = get(key);
+        const candidate = system && def?.organization ? def.organization : def;
+        return candidate && accessOrganization(candidate, context) !== undefined ? candidate : undefined;
+    };
+    const source = (key: string, context: JsonEngineSourceContext, itemId?: string): DataStoreSource | null => {
+        const def = resolve(key, context);
         if (!def) return null;
         const url = resourceURL(def, context);
         if (!url || (itemId !== undefined && (!def.entityReads || !validId(itemId)))) return null;
@@ -74,19 +98,22 @@ export function createJsonEngineSourceRegistry(definitions: readonly JsonEngineS
     };
     return {
         get,
-        metadata: (key: string) => get(key)?.metadata,
+        resolve,
+        contexts,
+        metadata: (key: string, scope?: 'organization') => get(key, scope)?.metadata,
         list: () => [...byKey.values()].filter(def => !def.lookupOnly),
         source,
-        schemaEvents: (): DataStoreSource['events'] => [...new Set([...byKey.values()].flatMap(def => def.schemaEvent ? [def.schemaEvent] : []))],
+        schemaEvents: (): DataStoreSource['events'] => [...new Set(allContexts().flatMap(def => def.schemaEvent ? [def.schemaEvent] : []))],
         relation(key: string, relationKey: string, context: JsonEngineSourceContext, itemId: string): { key: string; context: JsonEngineSourceContext } | null {
             if (!validId(itemId) || !source(key, context)) return null;
-            const relation = get(key)?.relations.find(r => r.key === relationKey);
+            const relation = resolve(key, context)?.relations.find(r => r.key === relationKey);
             if (!relation) return null;
             const relatedContext = relation.context(context, itemId);
-            return source(relation.source, relatedContext) ? { key: relation.source, context: relatedContext } : null;
+            const target = resolve(relation.source, relatedContext);
+            return target && target.metadata?.scope === relation.scope && !!source(relation.source, relatedContext) ? { key: relation.source, context: relatedContext } : null;
         },
         request(key: string, context: JsonEngineSourceContext, actionKey: string, itemId: string | undefined, body: unknown): JsonEngineRequest | null {
-            const def = get(key), action = def?.actions.find(a => a.key === actionKey);
+            const def = resolve(key, context), action = def?.actions.find(a => a.key === actionKey);
             if (!def || !action || def.lookupOnly) return null;
             const url = resourceURL(def, context);
             if (!url || (action.target === 'item' ? !validId(itemId) : itemId !== undefined)) return null;

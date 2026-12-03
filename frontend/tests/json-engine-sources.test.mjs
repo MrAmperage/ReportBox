@@ -17,8 +17,8 @@ const principal = (kind, permissions, enterpriseId = kind === 'system' ? null : 
 const system = (...grants) => ({ principal: principal('system', grants) });
 const tenant = (...grants) => ({ principal: principal('custom', grants) });
 
-test('registry exposes four directory descriptions without acquiring any stores', () => {
-    assert.deepEqual(jsonEngineSources.list().map(d => d.key), ['organizations', 'administrators', 'users', 'roles']);
+test('registry exposes three directory descriptions without acquiring any stores', () => {
+    assert.deepEqual(jsonEngineSources.list().map(d => d.key), ['organizations', 'users', 'roles']);
     assert.equal(jsonEngineSources.get('permissions').lookupOnly, true);
     assert.equal(jsonEngineSources.get('missing'), undefined);
     assert.equal(jsonEngineSources.source('organizations', { principal: null }), null);
@@ -46,12 +46,12 @@ test('global organizations preserve the existing DataStore contract', () => {
 test('organization relation supplies the parent context and scoped administrator events', () => {
     const ctx = system('enterprise.read', 'enterprise.admin.manage');
     const relation = jsonEngineSources.relation('organizations', 'administrators', ctx, B);
-    assert.equal(relation.key, 'administrators');
+    assert.equal(relation.key, 'users');
     assert.equal(relation.context.organizationId, B);
     assert.deepEqual(jsonEngineSources.source(relation.key, relation.context), { url: `/api/enterprises/${B}/users`, events: ['enterprise.admin.changed'], enterpriseId: B, entityReads: true, order: 'login' });
     assert.deepEqual(jsonEngineSources.source(relation.key, relation.context, ITEM), { url: `/api/enterprises/${B}/users/${ITEM}`, events: ['enterprise.admin.changed'], enterpriseId: B, single: true, eventId: ITEM });
-    assert.equal(jsonEngineSources.source('administrators', ctx), null);
-    assert.equal(jsonEngineSources.source('administrators', { ...tenant('enterprise.admin.manage'), organizationId: B }), null);
+    assert.equal(jsonEngineSources.source('users', ctx), null);
+    assert.equal(jsonEngineSources.source('users', { ...tenant('enterprise.admin.manage'), organizationId: B }), null);
     assert.equal(jsonEngineSources.relation('organizations', 'administrators', system('enterprise.read'), A), null);
     assert.equal(jsonEngineSources.relation('organizations', 'missing', ctx, A), null);
 });
@@ -86,7 +86,7 @@ test('mutation dispatch uses only registered routes and requires the appropriate
     assert.deepEqual(jsonEngineSources.request('organizations', ctx, 'activity', ITEM, { isActive: true }), { method: 'PATCH', url: `/api/enterprises/${ITEM}/activity`, body: { isActive: true } });
     assert.equal(jsonEngineSources.request('organizations', ctx, 'activity', ITEM, { isActive: 'yes' }), null);
     const admin = { ...system('enterprise.admin.manage'), organizationId: B };
-    assert.equal(jsonEngineSources.request('administrators', admin, 'password', ITEM, { password: 'sample' }).url, `/api/enterprises/${B}/users/${ITEM}/password`);
+    assert.equal(jsonEngineSources.request('users', admin, 'password', ITEM, { password: 'sample' }).url, `/api/enterprises/${B}/users/${ITEM}/password`);
     const user = tenant('user.read', 'user.password.reset');
     assert.equal(jsonEngineSources.request('users', user, 'password', ITEM, { password: 'sample' }).url, `/api/enterprises/${A}/users/${ITEM}/password`);
     assert.equal(jsonEngineSources.request('users', { ...user, organizationId: B }, 'password', ITEM, {}), null);
@@ -99,7 +99,7 @@ test('mutation dispatch uses only registered routes and requires the appropriate
 
 test('unknown and mismatched metadata is rejected when registering a source', () => {
     const def = jsonEngineSources.get('organizations');
-    const admin = jsonEngineSources.get('administrators');
+    const admin = jsonEngineSources.get('users');
     for (const metadata of [
         {...def.metadata,code:'users'},
         {...def.metadata,actions:[{key:'delete',label:'Delete'}]},
@@ -111,7 +111,7 @@ test('unknown and mismatched metadata is rejected when registering a source', ()
 
 test('registration fails for ambiguous keys and missing relation targets', () => {
     const def = jsonEngineSources.get('organizations');
-    const admin = jsonEngineSources.get('administrators');
+    const admin = jsonEngineSources.get('users');
     assert.throws(() => createJsonEngineSourceRegistry([def, def]), /Invalid dictionary source/);
     assert.throws(() => createJsonEngineSourceRegistry([def]), /Unknown related dictionary source/);
     assert.throws(() => createJsonEngineSourceRegistry([{...def, actions:[def.actions[0],def.actions[0]]},admin]), /Invalid dictionary action/);
@@ -124,9 +124,9 @@ test('registration fails for ambiguous keys and missing relation targets', () =>
 
 const context = (base, lookups = {}, parent = null, parentReady = false) => ({...base, lookups, parent, parentReady});
 const ready = rows => ({ rows, ready: true, busy: false, error: '' });
-const behavior = key => jsonEngineSources.get(key).behavior;
+const behavior = (key, scope) => jsonEngineSources.get(key, scope).behavior;
 
-test('all four directories register non-component behavior and lazy lookup declarations', () => {
+test('all three directories register non-component behavior and lazy lookup declarations', () => {
     for (const source of jsonEngineSources.list()) {
         assert.equal(typeof source.behavior.project, 'function');
         assert.equal(typeof source.behavior.prepare, 'function');
@@ -151,7 +151,7 @@ test('organization behavior validates input and refuses stale activity confirmat
 });
 
 test('account behavior requires a confirmed active parent and preserves password validation', () => {
-    const b = behavior('administrators'), base = {...system('enterprise.admin.manage'), organizationId: A};
+    const b = behavior('users', 'organization'), base = {...system('enterprise.admin.manage'), organizationId: A};
     assert.equal(b.canCreate(context(base, {}, {id: A, isActive: true}, false)), false);
     assert.equal(b.canCreate(context(base, {}, {id: B, isActive: true}, true)), false);
     assert.equal(b.canCreate(context(base, {}, {id: A, isActive: false}, true)), false);
@@ -239,4 +239,41 @@ test('source-owned preview fixtures are fresh, local and preserve projected fiel
     }
     assert.equal(jsonEngineSources.get('users').preview().rows[0].roleName,'Диспетчер');
     assert.equal(jsonEngineSources.get('roles').preview().rows[0].permissionNames[0],'Просмотр пользователей');
+});
+
+
+test('users has one identity and two disjoint access contexts', () => {
+    assert.equal(jsonEngineSources.get('administrators'), undefined);
+    assert.equal(jsonEngineSources.contexts('users').length, 2);
+    assert.equal(jsonEngineSources.contexts('users').every(d => d.key === 'users'), true);
+    const own = jsonEngineSources.get('users'), related = jsonEngineSources.get('users', 'organization');
+    assert.equal(own.permission, 'user.read');
+    assert.equal(related.permission, 'enterprise.admin.manage');
+    assert.equal(jsonEngineSources.resolve('users', tenant('user.read')), own);
+    assert.equal(jsonEngineSources.resolve('users', {...system('enterprise.admin.manage'), organizationId:B}), related);
+    assert.equal(jsonEngineSources.resolve('users', system('enterprise.admin.manage')), undefined);
+    assert.equal(jsonEngineSources.resolve('users', {...system('user.read'), organizationId:B}), undefined);
+    assert.equal(jsonEngineSources.resolve('users', {...tenant('enterprise.admin.manage'), organizationId:A}), undefined);
+    assert.equal(own.metadata.fields.some(f=>f.key==='roleId'), true);
+    assert.equal(related.metadata.fields.some(f=>f.key==='roleId'), false);
+    assert.equal(related.metadata.scope,'organization');
+    assert.equal(related.preview().rows[0].roleName,'Администратор');
+    assert.ok(jsonEngineSources.schemaEvents().includes('schema.users.organization.changed'));
+    assert.ok(!jsonEngineSources.schemaEvents().includes('schema.administrators.changed'));
+});
+
+test('stored user schemas attach only their explicit context metadata', async () => {
+    const { attachDefinition, validateSchema } = await import('../src/app/modules/json-engine/schema.ts');
+    const own = jsonEngineSources.metadata('users'), related = jsonEngineSources.metadata('users','organization');
+    const make = d => ({type:'dictionary',source:'users',...(d.scope?{scope:d.scope}:{}),title:'Учётные записи',columns:[{field:'login',label:'Логин',width:200,sortable:true}],search:[],filters:[],profile:{titleField:'login',tabs:[{id:'main',label:'Основное',blocks:[{kind:'fields',label:'Сведения',columns:1,fields:[{field:'login',label:'Логин'}]}]}]},form:d.fields.filter(f=>f.editable&&f.required).map(f=>({field:f.key,label:f.label})),actions:[]});
+    const record = schema => ({id:A,name:'Справочник',createdAt:'',updatedAt:'',schema});
+    assert.equal(attachDefinition(record(make(own)), jsonEngineSources.metadata).definition, own);
+    assert.equal(attachDefinition(record(make(related)), jsonEngineSources.metadata).definition, related);
+    assert.equal(validateSchema(make(related),own),false);
+    assert.equal(validateSchema(make(own),related),false);
+    assert.equal(attachDefinition(record({...make(own),scope:'organization'}),jsonEngineSources.metadata),null);
+    assert.equal(attachDefinition(record({...make(own),scope:null}),jsonEngineSources.metadata),null);
+    assert.equal(attachDefinition(record({...make(related),source:'administrators'}),jsonEngineSources.metadata),null);
+    const relation = jsonEngineSources.metadata('organizations').relations[0];
+    assert.deepEqual(relation,{key:'administrators',label:'Администраторы',source:'users',scope:'organization'});
 });

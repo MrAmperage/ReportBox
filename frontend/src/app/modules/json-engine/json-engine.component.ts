@@ -36,13 +36,13 @@ export class JsonEngineComponent extends ManagementBase {
     readonly schemas = this.list<StoredSchemaRecord>(() => this.schemaRequest());
     private readonly record = computed(() => { const r = this.schemas.rows()[0]; return r ? attachDefinition(r, this.sourceRegistry.metadata) : null; });
     private readonly sourceKey = computed(() => this.record()?.schema.source ?? '');
-    private readonly definition = computed(() => this.sourceRegistry.get(this.sourceKey()));
+    private readonly definition = computed(() => this.sourceRegistry.resolve(this.sourceKey(), this.context()));
     private readonly behavior = computed(() => this.definition()?.behavior);
     private readonly context = computed(() => this.sourceContext(this.organizationId()));
-    readonly definitionAvailable = computed(() => !!this.schemaRequest() && (!this.schemas.ready() || !!this.engineSource(this.sourceKey(), undefined, this.organizationId())));
+    readonly definitionAvailable = computed(() => !!this.schemaRequest() && (!this.schemas.ready() || !!this.record() && !!this.definition() && this.record()?.definition.scope === this.definition()?.metadata?.scope && !!this.engineSource(this.sourceKey(), undefined, this.organizationId())));
     readonly usable = computed(() => {
         const r = this.record();
-        return r && r.id === this.schemaId().toLowerCase() && (!this.expectedSource() || r.schema.source === this.expectedSource()) && this.engineSource(this.sourceKey(), undefined, this.organizationId()) && this.behavior() ? r : null;
+        return r && r.id === this.schemaId().toLowerCase() && (!this.expectedSource() || r.schema.source === this.expectedSource()) && this.definition() && r.definition.scope === this.definition()?.metadata?.scope && this.engineSource(this.sourceKey(), undefined, this.organizationId()) && this.behavior() ? r : null;
     });
     readonly data = this.list<Entity>(() => this.usable() && !this.selected() ? this.engineSource(this.sourceKey(), undefined, this.organizationId()) : null);
     readonly detail = this.list<Entity>(() => { const id = this.selected(); return this.usable() && id ? this.engineSource(this.sourceKey(), id, this.organizationId()) : null; });
@@ -50,7 +50,7 @@ export class JsonEngineComponent extends ManagementBase {
     private readonly baseContext = computed<JsonEngineBehaviorContext>(() => ({ ...this.context(), parent: this.parent(), parentReady: this.parentReady(), lookups: {} }));
     private readonly activeLookups = computed(() => this.usable() ? this.behavior()?.activeLookups?.(this.baseContext(), this.editor()?.action ?? null) ?? [] : []);
     // Registration creates only inactive connections; each lease is acquired on demand.
-    private readonly lookupConnections = new Map([...new Set(this.sourceRegistry.list().flatMap(d => d.behavior?.lookupKeys ?? []))].map(key => [key, this.list<Entity>(() => this.activeLookups().includes(key) ? this.engineSource(key) : null)]));
+    private readonly lookupConnections = new Map([...new Set(this.sourceRegistry.list().flatMap(d => this.sourceRegistry.contexts(d.key).flatMap(c => c.behavior?.lookupKeys ?? [])))].map(key => [key, this.list<Entity>(() => this.activeLookups().includes(key) ? this.engineSource(key) : null)]));
     private readonly behaviorContext = computed<JsonEngineBehaviorContext>(() => {
         const lookups: Record<string, JsonEngineLookup> = {};
         for (const [key, store] of this.lookupConnections) if (this.activeLookups().includes(key)) lookups[key] = { rows: store.rows(), ready: store.ready(), busy: store.busy(), error: store.error() };

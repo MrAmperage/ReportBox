@@ -29,13 +29,13 @@ class PreviewState {
         return this.record.schema.actions.filter(id => id !== 'create').map(id => ({ id, label: id === 'activity' ? (row['isActive'] === true ? 'Деактивировать' : 'Активировать') : this.record.definition.actions.find(a => a.key === id)?.label ?? id, danger: id === 'delete' || id === 'activity' && row['isActive'] === true }));
     };
     constructor(readonly record: SchemaRecord, records: readonly SchemaRecord[], registry: JsonEngineSourceRegistry, ancestors: ReadonlySet<string> = new Set()) {
-        this.fixture = registry.get(record.schema.source)?.preview?.() ?? previewFixture(record.definition); this.rows.set(structuredClone(this.fixture.rows));
+        this.fixture = registry.get(record.schema.source, record.schema.scope)?.preview?.() ?? previewFixture(record.definition); this.rows.set(structuredClone(this.fixture.rows));
         const path = new Set([...ancestors, record.id]);
         if (path.size >= 8) return;
         for (const block of record.schema.profile.tabs.flatMap(tab => tab.blocks)) {
             if (block.kind !== 'relation' || !block.relation) continue;
-            const source = record.definition.relations.find(r=>r.key===block.relation)?.source;
-            const linked = records.find(r => r.id === block.schemaId && r.schema.source === source);
+            const relation = record.definition.relations.find(r=>r.key===block.relation);
+            const linked = records.find(r => !!relation && r.id === block.schemaId && r.schema.source === relation.source && r.schema.scope === relation.scope);
             if (linked && !path.has(linked.id) && validateSchema(linked.schema, linked.definition)) this.children.set(block.relation, new PreviewState(linked, records, registry, path));
         }
     }

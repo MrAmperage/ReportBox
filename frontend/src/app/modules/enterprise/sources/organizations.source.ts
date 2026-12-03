@@ -29,12 +29,12 @@ const organizationBehavior: JsonEngineSourceBehavior = {
 const organizationMetadata = metadata('organizations','Организации','Создать организацию',[
     field('name','Наименование','string',true,true,200),field('description','Описание','textarea',true,false,2000),field('timezone','Часовой пояс','timezone',true,true),
     {...field('isActive','Статус','status'),trueLabel:'Активна',falseLabel:'Неактивна'},...dates(),
-],['create','edit','activity'],[{key:'administrators',label:'Администраторы',source:'administrators'}]);
+],['create','edit','activity'],[{key:'administrators',label:'Администраторы',source:'users',scope:'organization'}]);
 
 export const organizationsSource: JsonEngineSourceDefinition = {
     key: 'organizations', name: 'Организации', scope: 'global', permission: 'enterprise.read', resource: organizationResource,
     schemaEvent: 'schema.organizations.changed',
     events: ['enterprise.created', 'enterprise.updated', 'enterprise.activity.changed'], order: 'createdAt', entityReads: true,
     actions: [create('enterprise.create'), edit('enterprise.update'), activity(organizationActivity)], behavior: organizationBehavior, metadata: organizationMetadata, preview: organizationPreview,
-    relations: [{ key: 'administrators', source: 'administrators', context: (parent, itemId) => ({ principal: parent.principal, organizationId: itemId }) }],
+    relations: [{ key: 'administrators', source: 'users', scope: 'organization', context: (parent, itemId) => ({ principal: parent.principal, organizationId: itemId }) }],
 };

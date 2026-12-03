@@ -17,11 +17,14 @@ type sourcePolicy struct {
 	Global, RelatedOnly bool
 }
 
-var sources = map[string]sourcePolicy{
-	"organizations":  {Permission: "enterprise.read", Global: true},
-	"administrators": {Permission: "enterprise.admin.manage", Global: true, RelatedOnly: true},
-	"users":          {Permission: "user.read"},
-	"roles":          {Permission: "role.read"},
+type sourceContext struct{ Source, Scope string }
+
+// A source can expose more than one trusted access context, not a second resource.
+var sources = map[sourceContext]sourcePolicy{
+	{Source: "organizations"}:                {Permission: "enterprise.read", Global: true},
+	{Source: "users"}:                        {Permission: "user.read"},
+	{Source: "users", Scope: "organization"}: {Permission: "enterprise.admin.manage", Global: true, RelatedOnly: true},
+	{Source: "roles"}:                        {Permission: "role.read"},
 }
 
 func (d sourcePolicy) allowsRead(system, tenant, management, read bool) bool {
@@ -44,10 +47,27 @@ func Decode(r io.Reader, target any) error {
 
 type documentInfo struct {
 	Source     string
+	Scope      string
+	Policy     sourcePolicy
 	References []uuid.UUID
 }
 
 func inspect(raw json.RawMessage) (documentInfo, error) {
+	out, err := inspectDocument(raw)
+	if err != nil {
+		return out, err
+	}
+	var ok bool
+	out.Policy, ok = sources[sourceContext{Source: out.Source, Scope: out.Scope}]
+	if !ok {
+		return out, fmt.Errorf("invalid configuration document")
+	}
+	return out, nil
+}
+
+// Reference scanning is independent of the current registered source catalog.
+// A removed source must not prevent deletion of unrelated valid documents.
+func inspectDocument(raw json.RawMessage) (documentInfo, error) {
 	invalid := fmt.Errorf("invalid configuration document")
 	var out documentInfo
 	if len(raw) == 0 || !utf8.Valid(raw) {
@@ -60,7 +80,14 @@ func inspect(raw json.RawMessage) (documentInfo, error) {
 		return out, invalid
 	}
 	out.Source, _ = root["source"].(string)
-	if _, ok := sources[out.Source]; !ok {
+	if rawScope, exists := root["scope"]; exists {
+		var ok bool
+		out.Scope, ok = rawScope.(string)
+		if !ok || out.Scope != "organization" {
+			return out, invalid
+		}
+	}
+	if out.Source == "" {
 		return out, invalid
 	}
 	seen := map[uuid.UUID]bool{}

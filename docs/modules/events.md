@@ -18,7 +18,7 @@
 | `role.created`, `role.updated`, `role.deleted`, `auth.permissions.changed` | Организация, `role.read` |
 | `schema.changed` | System, `schema.manage` |
 | `schema.organizations.changed` | System, `enterprise.read` |
-| `schema.administrators.changed` | System, `enterprise.admin.manage` |
+| `schema.users.organization.changed` | System, `enterprise.admin.manage` |
 | `schema.users.changed` | Все tenant-сессии с `user.read` |
 | `schema.roles.changed` | Все tenant-сессии с `role.read` |
 | `navigation.changed` | Все действующие System и tenant-сессии, только пустой scope |

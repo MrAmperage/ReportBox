@@ -18,6 +18,7 @@ export interface JsonEngineAction {
 export interface JsonEngineRelation {
     readonly key: string;
     readonly source: string;
+    readonly scope?: 'organization';
     readonly context: (parent: JsonEngineSourceContext, itemId: string) => JsonEngineSourceContext;
 }
 export interface JsonEngineSourceDefinition {
@@ -38,6 +39,8 @@ export interface JsonEngineSourceDefinition {
     readonly behavior?: JsonEngineSourceBehavior;
     readonly metadata?: Definition;
     readonly preview?: () => PreviewFixture;
+    /** Optional System context for the same resource in a selected organization. */
+    readonly organization?: Omit<JsonEngineSourceDefinition, 'organization'>;
 }
 export interface JsonEngineRequest {
     readonly method: JsonEngineAction['method'];

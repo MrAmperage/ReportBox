@@ -127,7 +127,7 @@ func TestSchemaReaderPolicy(t *testing.T) {
 		kind string
 		want bool
 	}{
-		{user, "schema.users.changed", true}, {user, "schema.roles.changed", false}, {role, "schema.roles.changed", true}, {role, "schema.users.changed", false}, {user, "schema.changed", false}, {sys, "schema.users.changed", false}, {sys, "schema.roles.changed", false}, {sys, "schema.organizations.changed", true}, {sys, "schema.administrators.changed", true}, {tenantForged, "schema.organizations.changed", false}, {tenantForged, "schema.administrators.changed", false}, {audience{}, "schema.users.changed", false}, {sys, "schema.unknown.changed", false},
+		{user, "schema.users.changed", true}, {user, "schema.users.organization.changed", false}, {role, "schema.users.organization.changed", false}, {user, "schema.roles.changed", false}, {role, "schema.roles.changed", true}, {role, "schema.users.changed", false}, {user, "schema.changed", false}, {sys, "schema.users.changed", false}, {sys, "schema.roles.changed", false}, {sys, "schema.organizations.changed", true}, {sys, "schema.users.organization.changed", true}, {tenantForged, "schema.organizations.changed", false}, {tenantForged, "schema.users.organization.changed", false}, {audience{}, "schema.users.changed", false}, {sys, "schema.unknown.changed", false},
 	} {
 		if got := tc.a.allows(events.Event{Type: tc.kind}); got != tc.want {
 			t.Errorf("%s: %t want %t", tc.kind, got, tc.want)

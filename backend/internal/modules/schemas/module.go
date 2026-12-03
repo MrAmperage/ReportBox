@@ -109,7 +109,7 @@ func (s *service) view(r Record, p authentication.Principal) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if !canReadSource(p, sources[info.Source]) {
+	if !canReadSource(p, info.Policy) {
 		return Record{}, authentication.ErrForbidden
 	}
 	return r, nil
@@ -205,7 +205,7 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 				return err
 			}
 			old, e := inspect(record.Schema)
-			if e != nil || old.Source != info.Source {
+			if e != nil || old.Source != info.Source || old.Scope != info.Scope {
 				return authentication.ErrInvalid
 			}
 		}
@@ -232,12 +232,20 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 	})
 	if err == nil {
 		info, _ := inspect(out.Schema)
-		s.publish(id, info.Source)
+		s.publish(id, info)
 	}
 	reply(w, out, err)
 }
-func (s *service) publish(id uuid.UUID, source string) {
-	for _, name := range []string{eventName, "schema." + source + ".changed"} {
+func (s *service) publish(id uuid.UUID, info documentInfo) {
+	names := []string{eventName}
+	if _, ok := sources[sourceContext{Source: info.Source, Scope: info.Scope}]; ok {
+		readerEvent := "schema." + info.Source
+		if info.Scope != "" {
+			readerEvent += "." + info.Scope
+		}
+		names = append(names, readerEvent+".changed")
+	}
+	for _, name := range names {
 		if e := s.bus.Publish(name, events.Scope{}, struct {
 			ID uuid.UUID `json:"id"`
 		}{id}); e != nil {
@@ -267,7 +275,7 @@ func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 			if other.ID == id {
 				continue
 			}
-			info, e := inspect(other.Schema)
+			info, e := inspectDocument(other.Schema)
 			if e != nil {
 				return e
 			}
@@ -290,7 +298,7 @@ func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil {
 		info, _ := inspect(rec.Schema)
-		s.publish(id, info.Source)
+		s.publish(id, info)
 	}
 	reply(w, map[string]uuid.UUID{"id": id}, err)
 }
@@ -325,7 +333,7 @@ func (s *service) validateLinks(tx *gorm.DB, id uuid.UUID, doc documentInfo) err
 				return err
 			}
 			info, err := inspect(child.Schema)
-			if err != nil || sources[info.Source].Global != sources[current.Source].Global {
+			if err != nil || info.Policy.Global != current.Policy.Global {
 				return authentication.ErrInvalid
 			}
 			path[ref] = true

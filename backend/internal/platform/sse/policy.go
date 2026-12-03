@@ -18,7 +18,7 @@ var policies = map[string]policy{
 	"enterprise.admin.changed": {"enterprise.admin.manage", true}, "enterprise.created": {"enterprise.read", true}, "enterprise.updated": {"enterprise.read", true}, "enterprise.activity.changed": {"enterprise.read", true},
 	"user.created": {"user.read", false}, "user.updated": {"user.read", false}, "user.activity.changed": {"user.read", false}, "role.created": {"role.read", false}, "role.updated": {"role.read", false}, "role.deleted": {"role.read", false}, "auth.permissions.changed": {"role.read", false},
 }
-var schemaReaderPolicies = map[string]policy{"schema.organizations.changed": {"enterprise.read", true}, "schema.administrators.changed": {"enterprise.admin.manage", true}, "schema.users.changed": {"user.read", false}, "schema.roles.changed": {"role.read", false}}
+var schemaReaderPolicies = map[string]policy{"schema.organizations.changed": {"enterprise.read", true}, "schema.users.organization.changed": {"enterprise.admin.manage", true}, "schema.users.changed": {"user.read", false}, "schema.roles.changed": {"role.read", false}}
 
 type audience struct {
 	userID       string

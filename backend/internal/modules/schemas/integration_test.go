@@ -197,7 +197,9 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 		}
 		return v
 	}
-	admins := create("administrators", "Администраторы", makeSchema("administrators"))
+	adminSchema := makeSchema("users")
+	adminSchema["scope"] = "organization"
+	admins := create("users", "Администраторы", adminSchema)
 	orgSchema := makeSchema("organizations")
 	orgSchema["nested"] = []any{map[string]any{"schemaId": admins.ID}}
 	initial := create("organizations", "Основной справочник", orgSchema)
@@ -212,6 +214,11 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	call(http.MethodGet, base, adminToken, nil, false, 403, nil)
 	call(http.MethodGet, path, adminToken, nil, false, 403, nil)
 	call(http.MethodGet, usersPath, adminToken, nil, false, 200, nil)
+	adminPath := base + "/" + admins.ID.String()
+	call(http.MethodGet, adminPath, adminToken, nil, false, 403, nil)
+	call(http.MethodGet, adminPath, system, nil, false, 200, nil)
+	call(http.MethodPut, adminPath, system, map[string]any{"name": "X", "schema": makeSchema("users")}, true, 400, nil)
+	call(http.MethodPut, usersPath, system, map[string]any{"name": "X", "schema": adminSchema}, true, 400, nil)
 	call(http.MethodGet, usersPath, deniedToken, nil, false, 403, nil)
 	call(http.MethodPost, base, adminToken, map[string]any{"name": "X", "schema": makeSchema("users")}, true, 403, nil)
 	call(http.MethodDelete, base+"/"+admins.ID.String(), system, nil, true, 409, nil)
@@ -239,16 +246,16 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 		default:
 		}
 	}
-	expectEvents := func() {
+	expectEvents := func(id uuid.UUID, readerEvent string) {
 		t.Helper()
-		expected := map[string]bool{"schema.changed": true, "schema.organizations.changed": true}
+		expected := map[string]bool{"schema.changed": true, readerEvent: true}
 		for len(expected) > 0 {
 			select {
 			case e := <-sub.Events():
 				var payload struct {
 					ID uuid.UUID `json:"id"`
 				}
-				if !expected[e.Type] || e.Scope != (events.Scope{}) || json.Unmarshal([]byte(e.Data), &payload) != nil || payload.ID != initial.ID {
+				if !expected[e.Type] || e.Scope != (events.Scope{}) || json.Unmarshal([]byte(e.Data), &payload) != nil || payload.ID != id {
 					t.Fatalf("unexpected event: %+v", e)
 				}
 				delete(expected, e.Type)
@@ -272,13 +279,22 @@ func TestPostgresSchemaLifecycle(t *testing.T) {
 	if doc(saved)["custom"].(map[string]any)["number"] != json.Number("9007199254740993") {
 		t.Fatal("opaque number lost precision")
 	}
-	expectEvents()
+	expectEvents(initial.ID, "schema.organizations.changed")
 	modified["title"] = "Последнее сохранение"
 	update["schema"] = modified
 	call(http.MethodPut, path, system, update, true, 200, &saved)
-	expectEvents()
+	expectEvents(initial.ID, "schema.organizations.changed")
+	call(http.MethodPut, adminPath, system, map[string]any{"name": admins.Name, "schema": adminSchema}, true, 200, nil)
+	expectEvents(admins.ID, "schema.users.organization.changed")
+	call(http.MethodPut, usersPath, system, map[string]any{"name": users.Name, "schema": makeSchema("users")}, true, 200, nil)
+	expectEvents(users.ID, "schema.users.changed")
 	sub.Close()
 	item := nav.Item{ID: uuid.New(), Type: "schema", Title: "Пользователи", Icon: "team", Scope: "enterprise", Route: "users", Permissions: []string{"user.read"}, SchemaID: &users.ID}
+	relatedItem := item
+	relatedItem.SchemaID = &admins.ID
+	relatedItem.Scope = "global"
+	relatedItem.Permissions = []string{"enterprise.admin.manage"}
+	call(http.MethodPut, "/api/navigation/config", system, []nav.Item{relatedItem}, true, 400, nil)
 	call(http.MethodPut, "/api/navigation/config", adminToken, []nav.Item{item}, true, 403, nil)
 	call(http.MethodPut, "/api/navigation/config", system, []nav.Item{item}, true, 200, nil)
 	call(http.MethodGet, "/api/navigation/items", adminToken, nil, false, 200, &menu)

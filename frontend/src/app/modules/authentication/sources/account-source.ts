@@ -66,5 +66,5 @@ export function accountMetadata(admin: boolean): Definition {
     const fields = [ {...field('login','Логин','string',true,true,100),hint:'Регистр букв имеет значение'},field('lastName','Фамилия','string',true,false,100),field('firstName','Имя','string',true,false,100),field('middleName','Отчество','string',true,false,100),field('fullName','ФИО','string'),field('roleName','Роль','string'),{...field('isActive','Статус','status'),trueLabel:'Активен',falseLabel:'Неактивен'},...dates() ];
     if (!admin) fields.push(field('roleId','Роль','reference',true,true));
     fields.push({...field('password','Новый пароль','password',true,true,1024),hint:'Не менее 4 символов. Рекомендуется длинный уникальный пароль.'},field('confirmation','Повторите пароль','password',true,true,1024));
-    return metadata(admin?'administrators':'users',admin?'Администраторы':'Пользователи',admin?'Создать администратора':'Создать пользователя',fields,['create','edit','activity','password']);
+    return {...metadata('users','Пользователи',admin?'Создать администратора':'Создать пользователя',fields,['create','edit','activity','password']), ...(admin ? {scope:'organization' as const} : {})};
 }

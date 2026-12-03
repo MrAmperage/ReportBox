@@ -22,6 +22,9 @@ export class SchemaDesignerComponent extends ManagementBase {
     readonly sources = computed(() => this.sourceRegistry.list().flatMap(d => d.metadata ? [d.metadata] : []));
     readonly schemaRecords = computed(() => this.records.rows().flatMap(r => {const view = attachDefinition(r,this.sourceRegistry.metadata,true);return view ? [view] : [];}));
     readonly newSource = signal('');
+    readonly newScope = signal<'default' | 'organization'>('default');
+    readonly hasOrganizationContext = computed(() => this.sourceRegistry.contexts(this.newSource()).length > 1);
+    selectSource(key: string): void { this.newSource.set(key); this.newScope.set('default'); }
     readonly nameDraft = signal('');
     readonly selected = signal<SchemaRecord | null>(null);
     readonly draft = signal<DictionarySchema | null>(null);
@@ -56,15 +59,15 @@ export class SchemaDesignerComponent extends ManagementBase {
     load(record: SchemaRecord): void { this.selected.set(record); this.nameDraft.set(record.name); const d = copy(record.schema); this.draft.set(d); this.baseline.set(JSON.stringify([record.name, d])); this.raw.set(JSON.stringify(record.invalidDocument ?? d, null, 4)); this.baselineRaw.set(this.raw()); this.rawError.set(record.invalidDocument !== undefined); this.profileTab.set(0); this.formError.set(''); }
     beginCreate(): void {
         if (this.saving() || this.dirty()) { this.formError.set('Сохраните изменения или отмените их перед созданием новой схемы.'); return; }
-        const definition = this.sources().find(d => d.code === this.newSource());
+        const definition = this.sourceRegistry.metadata(this.newSource(), this.newScope() === 'organization' ? 'organization' : undefined);
         if (!definition) return;
-        const schema: DictionarySchema = {type:'dictionary', source:definition.code, title:'', columns:[], search:[], filters:[], profile:{titleField:'',tabs:[]}, form:[], actions:[]};
+        const schema: DictionarySchema = {type:'dictionary', source:definition.code, ...(definition.scope ? {scope:definition.scope} : {}), title:'', columns:[], search:[], filters:[], profile:{titleField:'',tabs:[]}, form:[], actions:[]};
         this.load({id:'', name:'', schema, definition, createdAt:'', updatedAt:''});
         this.baseline.set(''); this.success.set('');
     }
     relatedSchemas(key: string | undefined): readonly SchemaRecord[] {
-        const source = this.selected()?.definition.relations.find(r=>r.key===key)?.source;
-        return this.schemaRecords().filter(r => r.invalidDocument === undefined && r.schema.source === source && r.id !== this.selected()?.id);
+        const relation = this.selected()?.definition.relations.find(r=>r.key===key);
+        return this.schemaRecords().filter(r => !!relation && r.invalidDocument === undefined && r.schema.source === relation.source && r.schema.scope === relation.scope && r.id !== this.selected()?.id);
     }
     changeRelation(block: Block, key: string): void { block.relation = key; delete block.schemaId; this.touch(); }
     select(record: SchemaRecord): void {
