@@ -38,7 +38,6 @@ export class WorkspaceHeaderComponent {
     readonly systemAccount = computed(() => isSystemAccount(this.principal()));
     readonly roleLabel = computed(() => this.systemAccount() ? 'Системный администратор' : this.principal().role.kind==='administrator'?'Администратор организации':this.principal().role.name);
     readonly organizationLabel = computed(() => this.principal().activeEnterpriseName || (this.systemAccount()?'Системная область':'Не указано'));
-    readonly accountSubtitle = computed(() => `${this.roleLabel()} · ${this.organizationLabel()}`);
     readonly fullName = computed(() => {const u=this.principal().user;return [u.lastName,u.firstName,u.middleName].filter(Boolean).join(' ');});
     readonly selectedOrganization = signal('system');
     readonly contexts = new DataStoreConnection<OrganizationContextOption>(inject(DataStoreRegistry), () =>

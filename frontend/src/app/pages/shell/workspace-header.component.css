@@ -39,7 +39,7 @@
     gap: var(--reportbox-space-3);
     padding: var(--reportbox-space-1) var(--reportbox-space-2);
     min-width: 0;
-    max-width: 60%;
+    max-width: min(60%, 256px);
     text-align: left;
 }
 
@@ -60,7 +60,7 @@
     font-weight: 500;
 }
 
-.role {
+.context-label {
     font-size: var(--reportbox-font-xs);
     color: var(--reportbox-muted);
 }
@@ -167,7 +167,7 @@
 
     .account {
         gap: var(--reportbox-space-2);
-        max-width: 50%;
+        max-width: min(50%, 256px);
         padding: var(--reportbox-space-1);
     }
 

@@ -8,9 +8,9 @@
         <span class="brand">REPORT <span>BOX</span></span>
     </div>
     <button nz-button nzType="text" type="button" class="account" [nzLoading]="pending()"
-        [attr.aria-label]="'Профиль пользователя ' + principal().user.login" [attr.title]="accountSubtitle()" (click)="openProfile()">
+        [attr.aria-label]="'Профиль пользователя ' + principal().user.login + ', ' + organizationLabel()" [attr.title]="organizationLabel()" (click)="openProfile()">
         <nz-icon nzType="user" class="account-icon" />
-        <span class="identity"><span class="login rb-ellipsis">{{ principal().user.login }}</span><span class="role rb-ellipsis">{{ accountSubtitle() }}</span></span>
+        <span class="identity"><span class="login rb-ellipsis">{{ principal().user.login }}</span><span class="context-label rb-ellipsis">{{ organizationLabel() }}</span></span>
     </button>
 </header>
 @if (dialog(); as kind) {
