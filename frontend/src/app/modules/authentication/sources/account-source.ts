@@ -2,6 +2,7 @@ import type { Definition, Entity, FormOptions } from '../../json-engine/schema';
 import type { JsonEngineAction, JsonEngineBehaviorContext, JsonEngineSourceBehavior } from '../../json-engine/registry/source.types';
 import { create, edit, activity, password, allowed, text, rowAction, activityAction, invalid, tooLong, formDialog, activityDialog, checkActivity, readyLookup, field, dates, metadata } from '../../json-engine/registry/source-helpers';
 import { roleName, canGrantRole } from './role-access';
+import { formatFullName, formatRoleName } from '../account-labels';
 import { loginValid, newPasswordValidationMessage } from '../../../services/authentication/login-validation';
 
 export const accountActions = (admin: boolean): JsonEngineAction[] => {
@@ -29,7 +30,7 @@ export function accountBehavior(admin: boolean): JsonEngineSourceBehavior {
         activeLookups: c => !admin && allowed(c, 'role.read') ? ['roles'] : [],
         project: (row, c) => {
             const role = c.lookups['roles'] ? roleLookup(c.lookups['roles'].rows).get(text(row['roleId'])) : undefined;
-            return { ...row, fullName: [row['lastName'], row['firstName'], row['middleName']].filter(v => typeof v === 'string' && v).join(' '), roleName: admin ? 'Администратор организации' : role ? roleName(role) : '' };
+            return { ...row, fullName: formatFullName(row['lastName'], row['firstName'], row['middleName']), roleName: admin ? formatRoleName('administrator') : role ? roleName(role) : '' };
         },
         canCreate: c => grant(c, 'user.create') && (admin ? c.parentReady && c.parent?.id === c.organizationId && c.parent?.['isActive'] === true : allowedRoles(c).length > 0),
         actions: (row, c) => !manageable(row, c) ? [] : [

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './support/typescript-imports.mjs';
 import { moveItem, removeItem } from '../src/app/shared/collections/ordered-collection.ts';
+import { formatFullName, formatRoleName } from '../src/app/modules/authentication/account-labels.ts';
 const { roleLabel, organizationLabel, fullName } = await import('../src/app/modules/authentication/profile/profile-labels.ts');
 
 test('ordered collection moves only valid items, preserving identity and boundary order', () => {
@@ -34,4 +35,8 @@ test('profile labels distinguish identity and active organization', () => {
     assert.equal(roleLabel({...tenant,role:{...tenant.role,kind:'custom',name:'Диспетчер'}}), 'Диспетчер');
     assert.equal(organizationLabel({...tenant,activeEnterpriseName:''}), 'Не указано');
     assert.equal(fullName(system.user), 'Иванов Иван');
+    assert.equal(formatFullName('Иванов', null, 123), 'Иванов');
+    assert.equal(formatFullName(undefined, '', 'Сергеевич'), 'Сергеевич');
+    assert.equal(formatRoleName('custom', null), '');
+    assert.equal(formatRoleName('administrator'), roleLabel(tenant));
 });

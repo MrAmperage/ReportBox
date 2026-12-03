@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/accesspolicy"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpserver"
@@ -44,13 +45,15 @@ func loadSettings() (settings, error) {
 
 type params struct {
 	fx.In
-	Lifecycle   fx.Lifecycle
-	Events      *events.Bus
-	Logger      *slog.Logger
-	DB          *database.Database
-	Enterprises *enterprise.Service
-	Settings    settings
-	Definitions []Definition `group:"auth_permissions"`
+	Lifecycle     fx.Lifecycle
+	Events        *events.Bus
+	Logger        *slog.Logger
+	DB            *database.Database
+	Enterprises   *enterprise.Service
+	Settings      settings
+	Definitions   []Definition          `group:"auth_permissions"`
+	Sources       []accesspolicy.Source `group:"schema_sources"`
+	Notifications []accesspolicy.Event  `group:"public_events"`
 }
 
 func newService(p params) (*Service, error) {
@@ -58,7 +61,15 @@ func newService(p params) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{events: p.Events, log: p.Logger, db: p.DB.ORM, enterprises: p.Enterprises, catalog: defs, settings: p.Settings, limiter: newLimiter(), hashSlots: make(chan struct{}, 2)}
+	permissions := make(map[string]bool, len(defs))
+	for code, d := range defs {
+		permissions[code] = d.Global
+	}
+	policies, err := accesspolicy.New(p.Sources, p.Notifications, permissions)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{policies: policies, events: p.Events, log: p.Logger, db: p.DB.ORM, enterprises: p.Enterprises, catalog: defs, settings: p.Settings, limiter: newLimiter(), hashSlots: make(chan struct{}, 2)}
 	var cancel context.CancelFunc
 	var done chan struct{}
 	p.Lifecycle.Append(fx.Hook{OnStart: func(ctx context.Context) error {
@@ -125,6 +136,8 @@ func routes(s *Service) httpserver.Routes {
 var Module = fx.Module("authentication",
 	fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))),
 	fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))),
+	fx.Provide(fx.Annotate(AdministrativeSourcePolicies, fx.ResultTags(`group:"schema_sources,flatten"`))),
+	fx.Provide(fx.Annotate(AdministrativeEventPolicies, fx.ResultTags(`group:"public_events,flatten"`))),
 	fx.Provide(loadSettings, fx.Private), fx.Provide(newService),
 	fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))),
 )

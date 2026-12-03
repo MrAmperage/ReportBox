@@ -2,8 +2,24 @@ package schemas
 
 import (
 	"encoding/json"
+	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/accesspolicy"
 	"testing"
 )
+
+func testPolicies(t *testing.T) *accesspolicy.Catalog {
+	t.Helper()
+	sources := authentication.AdministrativeSourcePolicies()
+	grants := map[string]bool{}
+	for _, s := range sources {
+		grants[s.Permission] = s.Global
+	}
+	c, err := accesspolicy.New(sources, nil, grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
 
 func TestOpaqueDocument(t *testing.T) {
 	cases := []struct {
@@ -23,22 +39,12 @@ func TestOpaqueDocument(t *testing.T) {
 		{`{"source":"users"} {}`, false, 0}, {`{"source":"users","schemaId":null}`, false, 0},
 	}
 	for _, c := range cases {
-		info, err := inspect(json.RawMessage(c.raw))
+		info, err := inspect(testPolicies(t), json.RawMessage(c.raw))
 		if (err == nil) != c.valid || err == nil && len(info.References) != c.refs {
 			t.Errorf("inspect(%s) = %+v, %v", c.raw, info, err)
 		}
 	}
 }
-func TestReadPolicy(t *testing.T) {
-	for _, c := range []struct{ global, system, tenant, manage, read, want bool }{
-		{true, true, false, true, false, true}, {false, true, false, true, false, true}, {true, true, false, false, true, true}, {false, true, false, false, true, false}, {false, false, true, false, true, true}, {false, false, true, true, false, false}, {true, false, true, true, true, false}, {true, true, true, true, true, false},
-	} {
-		if (sourcePolicy{Global: c.global}).allowsRead(c.system, c.tenant, c.manage, c.read) != c.want {
-			t.Errorf("unexpected access %+v", c)
-		}
-	}
-}
-
 func TestUserContexts(t *testing.T) {
 	for _, c := range []struct {
 		raw, permission string
@@ -47,7 +53,7 @@ func TestUserContexts(t *testing.T) {
 		{`{"source":"users"}`, "user.read", false, false},
 		{`{"source":"users","scope":"organization"}`, "enterprise.admin.manage", true, true},
 	} {
-		info, err := inspect(json.RawMessage(c.raw))
+		info, err := inspect(testPolicies(t), json.RawMessage(c.raw))
 		if err != nil || info.Policy.Permission != c.permission || info.Policy.Global != c.global || info.Policy.RelatedOnly != c.related {
 			t.Fatalf("%s: %+v %v", c.raw, info, err)
 		}
@@ -56,7 +62,7 @@ func TestUserContexts(t *testing.T) {
 
 func TestReferencesFromUnregisteredDocuments(t *testing.T) {
 	raw := json.RawMessage(`{"source":"obsolete","schemaId":"11111111-1111-4111-8111-111111111111"}`)
-	if _, err := inspect(raw); err == nil {
+	if _, err := inspect(testPolicies(t), raw); err == nil {
 		t.Fatal("unregistered document accepted")
 	}
 	doc, err := inspectDocument(raw)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/accesspolicy"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpapi"
@@ -56,16 +57,19 @@ func newService(p params) *service {
 func definitions() []authentication.Definition {
 	return []authentication.Definition{{Code: manage, Name: "Управление схемами", Global: true, DefaultSystem: true}}
 }
+func PublicEventPolicies() []accesspolicy.Event {
+	return []accesspolicy.Event{{Name: eventName, Permission: manage, Audience: accesspolicy.Global}}
+}
 func models() []database.Model            { return []database.Model{{Value: &Record{}}} }
 func routes(s *service) httpserver.Routes { return httpserver.Routes{Register: s.register} }
 
-var Module = fx.Module("schemas", fx.Provide(newService), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
+var Module = fx.Module("schemas", fx.Provide(newService), fx.Provide(fx.Annotate(PublicEventPolicies, fx.ResultTags(`group:"public_events,flatten"`))), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
 
 func system(p authentication.Principal) bool {
 	return p.IsGlobal()
 }
-func canReadSource(p authentication.Principal, d sourcePolicy) bool {
-	return d.allowsRead(system(p), p.EffectiveEnterpriseID() != nil, p.Has(manage), p.Has(d.Permission))
+func canReadSource(p authentication.Principal, d accesspolicy.Source) bool {
+	return d.AllowsRead(system(p), p.EffectiveEnterpriseID() != nil, p.Has(manage), p.Has(d.Permission))
 }
 func (s *service) register(r chi.Router) {
 	r.Group(func(r chi.Router) {
@@ -88,7 +92,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 	httpapi.JSON(w, http.StatusOK, v)
 }
 func (s *service) view(r Record, p authentication.Principal) (Record, error) {
-	info, err := inspect(r.Schema)
+	info, err := inspect(s.auth.Policies(), r.Schema)
 	if err != nil {
 		return Record{}, err
 	}
@@ -174,7 +178,7 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 		if !system(p) || !p.Has(manage) {
 			return authentication.ErrForbidden
 		}
-		info, parseErr := inspect(req.Schema)
+		info, parseErr := inspect(s.auth.Policies(), req.Schema)
 		if parseErr != nil || !textOK(req.Name) {
 			return authentication.ErrInvalid
 		}
@@ -183,7 +187,7 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 			if err := tx.First(&record, "id = ?", id).Error; err != nil {
 				return err
 			}
-			old, e := inspect(record.Schema)
+			old, e := inspect(s.auth.Policies(), record.Schema)
 			if e != nil || old.Source != info.Source || old.Scope != info.Scope {
 				return authentication.ErrInvalid
 			}
@@ -210,19 +214,15 @@ func (s *service) change(w http.ResponseWriter, r *http.Request, id uuid.UUID, c
 		return nil
 	})
 	if err == nil {
-		info, _ := inspect(out.Schema)
+		info, _ := inspect(s.auth.Policies(), out.Schema)
 		s.publish(id, info)
 	}
 	reply(w, out, err)
 }
 func (s *service) publish(id uuid.UUID, info documentInfo) {
 	names := []string{eventName}
-	if _, ok := sources[sourceContext{Source: info.Source, Scope: info.Scope}]; ok {
-		readerEvent := "schema." + info.Source
-		if info.Scope != "" {
-			readerEvent += "." + info.Scope
-		}
-		names = append(names, readerEvent+".changed")
+	if source, ok := s.auth.Policies().Source(info.Source, info.Scope); ok {
+		names = append(names, source.ReaderEvent())
 	}
 	for _, name := range names {
 		if e := s.bus.Publish(name, events.Scope{}, struct {
@@ -276,7 +276,7 @@ func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 		return tx.Delete(&rec).Error
 	})
 	if err == nil {
-		info, _ := inspect(rec.Schema)
+		info, _ := inspect(s.auth.Policies(), rec.Schema)
 		s.publish(id, info)
 	}
 	reply(w, map[string]uuid.UUID{"id": id}, err)
@@ -311,7 +311,7 @@ func (s *service) validateLinks(tx *gorm.DB, id uuid.UUID, doc documentInfo) err
 				}
 				return err
 			}
-			info, err := inspect(child.Schema)
+			info, err := inspect(s.auth.Policies(), child.Schema)
 			if err != nil || info.Policy.Global != current.Policy.Global {
 				return authentication.ErrInvalid
 			}

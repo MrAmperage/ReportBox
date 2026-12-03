@@ -9,6 +9,7 @@ import (
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
 	schemastore "github.com/MrAmperage/ReportBox/backend/internal/modules/schemas"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/accesspolicy"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/database"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/httpapi"
@@ -56,10 +57,13 @@ func newService(p params) *service {
 func definitions() []authentication.Definition {
 	return []authentication.Definition{{Code: manage, Name: "Управление меню", Global: true, DefaultSystem: true}}
 }
+func PublicEventPolicies() []accesspolicy.Event {
+	return []accesspolicy.Event{{Name: eventName, Audience: accesspolicy.Authenticated, FixedID: configID.String()}}
+}
 func models() []database.Model            { return []database.Model{{Value: &Record{}}} }
 func routes(s *service) httpserver.Routes { return httpserver.Routes{Register: s.register} }
 
-var Module = fx.Module("navigation", fx.Provide(newService), fx.Provide(fx.Annotate(referenceChecker, fx.ResultTags(`group:"schema_references"`))), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
+var Module = fx.Module("navigation", fx.Provide(newService), fx.Provide(fx.Annotate(PublicEventPolicies, fx.ResultTags(`group:"public_events,flatten"`))), fx.Provide(fx.Annotate(referenceChecker, fx.ResultTags(`group:"schema_references"`))), fx.Provide(fx.Annotate(definitions, fx.ResultTags(`group:"auth_permissions,flatten"`))), fx.Provide(fx.Annotate(models, fx.ResultTags(`group:"db_models,flatten"`))), fx.Provide(fx.Annotate(routes, fx.ResultTags(`group:"http_routes"`))))
 
 func (s *service) register(r chi.Router) {
 	r.Route("/api/navigation", func(r chi.Router) {

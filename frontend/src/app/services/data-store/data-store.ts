@@ -29,6 +29,7 @@ import {
   ReadQueue,
   uniqueEntities,
   type Identified,
+  type EntityComparator,
 } from "./entity-state";
 import { StoreLeases } from "./lease-registry";
 
@@ -68,7 +69,7 @@ export class DataStore<T extends Identified> {
     private readonly snapshot: () => Observable<T[]>,
     private readonly entity: ((id: string) => Observable<T | null>) | undefined,
     changes: Observable<string | null>,
-    private readonly sort: (rows: T[]) => T[],
+    private readonly compare?: EntityComparator<T>,
   ) {
     this.eventSub = changes.subscribe((id) =>
       id ? this.refreshEntity(id) : this.reset(),
@@ -110,9 +111,12 @@ export class DataStore<T extends Identified> {
     // A point read can only follow a snapshot (including after a failed read).
     const request: Observable<T[]> =
       task.kind === "snapshot"
-        ? this.snapshot().pipe(map((rows) => this.sort(uniqueEntities(rows))))
+        ? this.snapshot().pipe(map((rows) => {
+            const unique = uniqueEntities(rows);
+            return this.compare ? unique.sort(this.compare) : unique;
+          }))
         : this.entity!(task.id).pipe(
-            map((value) => this.sort(mergeEntity(this.rows(), task.id, value))),
+            map((value) => mergeEntity(this.rows(), task.id, value, this.compare)),
           );
     this.requestSub = request.pipe(timeout(15000), take(1)).subscribe({
       next: (rows) => {
@@ -234,17 +238,14 @@ export class DataStoreRegistry {
                   ),
                 )
           : undefined;
-      const sort = (rows: Identified[]): Identified[] => {
-        const order = source.order;
-        if (!order) return rows;
-        const value = (row: Identified) =>
-          String((row as unknown as Record<string, unknown>)[order] ?? "");
-        return rows.sort(
-          (a, b) =>
-            collectionCollator.compare(value(a), value(b)) || a.id.localeCompare(b.id),
-        );
-      };
-      return new DataStore<Identified>(snapshot, entity, changes, sort);
+      const order = source.order;
+      const compare: EntityComparator<Identified> | undefined = order
+        ? (a, b) => {
+            const value = (row: Identified) => String((row as unknown as Record<string, unknown>)[order] ?? "");
+            return collectionCollator.compare(value(a), value(b)) || a.id.localeCompare(b.id);
+          }
+        : undefined;
+      return new DataStore<Identified>(snapshot, entity, changes, compare);
     });
     return lease
       ? {

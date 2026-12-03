@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/enterprise"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/accesspolicy"
 	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type Service struct {
+	policies    *accesspolicy.Catalog
 	events      *events.Bus
 	log         *slog.Logger
 	access      accessWatch
@@ -26,6 +28,9 @@ type Service struct {
 	limiter     *limiter
 	hashSlots   chan struct{}
 }
+
+// Policies returns the immutable catalog shared by Schemas and SSE.
+func (s *Service) Policies() *accesspolicy.Catalog { return s.policies }
 
 // All access mutations acquire the exclusive lock; readers acquire the shared
 // lock for the entire authorization and domain read. Never upgrade a reader

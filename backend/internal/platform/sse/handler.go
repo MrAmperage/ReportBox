@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/MrAmperage/ReportBox/backend/internal/modules/authentication"
+	"github.com/MrAmperage/ReportBox/backend/internal/platform/events"
 )
 
 const heartbeat = 15 * time.Second
@@ -49,7 +50,8 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer b.release(p.User.ID)
 	aud := audienceFor(p)
-	sub, err := b.bus.Subscribe(bufferSize, aud.allows)
+	policies := b.auth.Policies()
+	sub, err := b.bus.Subscribe(bufferSize, func(e events.Event) bool { return aud.allows(policies, e) })
 	if err != nil {
 		http.Error(w, "unavailable", 503)
 		return
@@ -130,7 +132,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !valid() {
 				return
 			}
-			data, ok := project(e)
+			data, ok := project(policies, e)
 			if !ok {
 				continue
 			}

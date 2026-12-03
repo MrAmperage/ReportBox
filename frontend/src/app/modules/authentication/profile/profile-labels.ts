@@ -1,9 +1,10 @@
 import type { AuthenticationPrincipal } from '../../../services/authentication/authentication.types';
 import { isSystemAccount } from '../../../services/authentication/session-scope';
+import { formatFullName, formatRoleName } from '../account-labels';
 
 export function roleLabel(principal: AuthenticationPrincipal): string {
-    if (isSystemAccount(principal)) return 'Системный администратор';
-    return principal.role.kind === 'administrator' ? 'Администратор организации' : principal.role.name;
+    const kind = isSystemAccount(principal) ? 'system' : principal.role.kind === 'administrator' ? 'administrator' : 'custom';
+    return formatRoleName(kind, principal.role.name);
 }
 
 export function organizationLabel(principal: AuthenticationPrincipal): string {
@@ -11,5 +12,5 @@ export function organizationLabel(principal: AuthenticationPrincipal): string {
 }
 
 export function fullName(user: AuthenticationPrincipal['user']): string {
-    return [user.lastName, user.firstName, user.middleName].filter(Boolean).join(' ');
+    return formatFullName(user.lastName, user.firstName, user.middleName);
 }

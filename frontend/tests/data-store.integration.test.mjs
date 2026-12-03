@@ -100,3 +100,24 @@ test('Angular registry clears forbidden snapshots and retry restores only a fres
     assert.deepEqual(lease.store.rows(),[{id:other}]);assert.equal(lease.store.ready(),true);
     assert.equal(lease.store.unavailable(),false);lease.release();
 });
+
+
+test('sorted dictionary point reads move rows and preserve ID tie-break', async t => {
+    const { registry, controller, events } = setup(t);
+    const lease = registry.acquire({url, events:[changed], entityReads:true, order:'name'});
+    await settle();
+    controller.expectOne(url).flush([{id:other,name:'Я'},{id,name:'А'}]);
+    await settle();
+    assert.deepEqual(lease.store.rows().map(row=>row.id),[id,other]);
+    events.Subscribe(changed).next({id});
+    await settle();
+    controller.expectOne(`${url}/${id}`).flush({id,name:'Яя'});
+    await settle();
+    assert.deepEqual(lease.store.rows().map(row=>row.id),[other,id]);
+    events.Subscribe(changed).next({id});
+    await settle();
+    controller.expectOne(`${url}/${id}`).flush({id,name:'Я'});
+    await settle();
+    assert.deepEqual(lease.store.rows().map(row=>row.id),[id,other]);
+    lease.release();
+});
