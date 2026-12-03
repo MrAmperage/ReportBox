@@ -3,6 +3,8 @@ import { FormsModule } from '@angular/forms';
 import { NzModalModule } from 'ng-zorro-antd/modal';
 import { NzInputModule } from 'ng-zorro-antd/input';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
+import { newPasswordValidationMessage } from '../../services/authentication/login-validation';
+import { DraftProtectionService } from '../../services/drafts/draft-protection.service';
 import { AuthenticationService } from '../../services/authentication/authentication.service';
 import { userErrorMessage } from '../../services/user-messages/user-error-message';
 import { ChangeDetectionStrategy, Component, ElementRef, input, output, viewChild, inject, signal, computed, DestroyRef } from '@angular/core';
@@ -87,6 +89,7 @@ export class WorkspaceHeaderComponent {
     private readonly mobileToggle = viewChild<ElementRef<HTMLButtonElement>>('mobileToggle');
     FocusNavigationToggle(): void { this.mobileToggle()?.nativeElement.focus(); }
     private readonly auth = inject(AuthenticationService);
+    private readonly drafts = inject(DraftProtectionService);
     readonly dialog = signal<'profile' | 'password' | null>(null);
     readonly saving = signal(false);
     readonly error = signal('');
@@ -101,9 +104,9 @@ export class WorkspaceHeaderComponent {
         if(this.dialog()==='profile'){this.close();return;}
         if(this.saving()||this.dialog()!=='password')return;
         if(!this.oldPassword){this.error.set('Введите текущий пароль.');return;}
-        if(Array.from(this.newPassword).length<4){this.error.set('Пароль слишком короткий. Введите не менее 4 символов.');return;}
-        if(new TextEncoder().encode(this.newPassword).length>1024||this.newPassword.includes('\0')){this.error.set('Новый пароль не подходит. Проверьте его длину и символы.');return;}
-        if(this.newPassword!==this.confirmation){this.error.set('Пароли не совпадают.');return;}
+        const validation = newPasswordValidationMessage(this.newPassword, this.confirmation);
+        if (validation) { this.error.set(validation); return; }
+        if (!this.drafts.confirmLeave()) return;
         const epoch=this.auth.Epoch;
         this.saving.set(true);this.error.set('');
         try{await this.auth.ChangePassword(this.oldPassword,this.newPassword);this.clear();this.dialog.set(null);}

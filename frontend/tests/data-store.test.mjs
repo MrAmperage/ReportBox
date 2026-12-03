@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeEntity, uniqueEntities, ReadQueue } from '../src/app/services/data-store/entity-state.ts';
 import { StoreLeases } from '../src/app/services/data-store/lease-registry.ts';
-import { matches, loginValid, passwordValid, tenantURL } from '../src/app/modules/management/management.types.ts';
 
 const entity = (id, name=id) => ({id, name});
 test('snapshot and point changes use exact identities, including deletion', () => {
@@ -48,16 +47,4 @@ test('leases are lazy, share by scope/resource and dispose only after final rele
     leases.dispose();assert.equal(stopped,3);
     c.release();d.release();leases.dispose();assert.equal(stopped,3);
     assert.equal(leases.acquire('/api/enterprises/A/roles','roles',create),null);assert.equal(made,3);
-});
-test('management search ignores case but validation preserves case-sensitive logins', () => {
-    assert.equal(matches(' AMP ', 'Mr.Amperage'),true);
-    assert.equal(matches('север', 'Разрез Северный'),true);
-    assert.equal(matches('южный', 'Разрез Северный'),false);
-    assert.equal(loginValid('Mr.Amperage'),true);
-    assert.equal(loginValid('MR.AMPERAGE'),true);
-    assert.equal(loginValid('Mr.Аmperage'),false); // Cyrillic A
-    assert.equal(passwordValid(' абв'),true);
-    assert.equal(passwordValid('123'),false);
-    assert.equal(passwordValid('abcd\0'),false);
-    assert.equal(tenantURL('a/b'),'/api/enterprises/a%2Fb');
 });

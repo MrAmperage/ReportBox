@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createJsonEngineSourceRegistry, jsonEngineSources } from '../src/app/modules/json-engine/json-engine-sources.ts';
+import './support/typescript-imports.mjs';
+const { createJsonEngineSourceRegistry } = await import('../src/app/modules/json-engine/registry/source-registry.ts');
+const { enterpriseSources } = await import('../src/app/modules/enterprise/sources/index.ts');
+const { authenticationSources } = await import('../src/app/modules/authentication/sources/index.ts');
+const jsonEngineSources = createJsonEngineSourceRegistry([...enterpriseSources, ...authenticationSources]);
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -93,11 +97,16 @@ test('mutation dispatch uses only registered routes and requires the appropriate
     assert.equal(jsonEngineSources.request('permissions', tenant('role.read', 'role.permissions.manage'), 'edit', ITEM, {}), null);
 });
 
-test('unknown and mismatched schema metadata cannot select a source or operation', () => {
-    assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[{key:'edit'}],relations:[{key:'administrators',source:'administrators'}]}), true);
-    assert.equal(jsonEngineSources.matchesDefinition('roles', {code:'users',actions:[],relations:[]}), false);
-    assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[{key:'delete'}],relations:[]}), false);
-    assert.equal(jsonEngineSources.matchesDefinition('organizations', {code:'organizations',actions:[],relations:[{key:'users'}]}), false);
+test('unknown and mismatched metadata is rejected when registering a source', () => {
+    const def = jsonEngineSources.get('organizations');
+    const admin = jsonEngineSources.get('administrators');
+    for (const metadata of [
+        {...def.metadata,code:'users'},
+        {...def.metadata,actions:[{key:'delete',label:'Delete'}]},
+        {...def.metadata,relations:[{key:'users',source:'users'}]},
+    ]) assert.throws(()=>createJsonEngineSourceRegistry([{...def,metadata},admin]),/Invalid source metadata/);
+    assert.throws(()=>createJsonEngineSourceRegistry([{...def,schemaEvent:undefined},admin]),/Invalid source metadata/);
+    assert.throws(()=>createJsonEngineSourceRegistry([{...def,schemaEvent:'schema.users.changed'},admin]),/Invalid schema event/);
 });
 
 test('registration fails for ambiguous keys and missing relation targets', () => {
@@ -109,7 +118,7 @@ test('registration fails for ambiguous keys and missing relation targets', () =>
     assert.throws(() => createJsonEngineSourceRegistry([{...def, resource:'enterprises/anything'},admin]), /Invalid dictionary source/);
     const unsafe = createJsonEngineSourceRegistry([{...def, resource:()=>'/api/enterprises/../auth'},admin]);
     assert.equal(unsafe.source('organizations', system('enterprise.read')), null);
-    const custom = createJsonEngineSourceRegistry([{...def, metadata:undefined, relations:[], key:'other', resource:()=>'/api/some-other-module/entities'}]);
+    const custom = createJsonEngineSourceRegistry([{...def, metadata:undefined, relations:[], key:'other', schemaEvent:undefined, resource:()=>'/api/some-other-module/entities'}]);
     assert.equal(custom.source('other',system('enterprise.read')).url, '/api/some-other-module/entities');
 });
 
@@ -186,20 +195,20 @@ test('role behavior protects built-in/current role, checks catalog and excludes 
 
 test('schema reads by UUID use the existing protected endpoint and filter all schema-reader invalidations by ID', async () => {
     const {schemaSourceById} = await import('../src/app/modules/json-engine/schema-source.ts');
-    const source = schemaSourceById(A.toUpperCase());
+    const source = schemaSourceById(A.toUpperCase(),jsonEngineSources.schemaEvents());
     assert.equal(source.url, `/api/schemas/${A}`);
     assert.equal(source.eventId, A);
     assert.equal(source.single, true);
     assert.equal(source.events.length, 5);
-    assert.equal(schemaSourceById('../by-code/users'), null);
-    assert.equal(schemaSourceById('00000000-0000-0000-0000-000000000000'), null);
+    assert.equal(schemaSourceById('../by-code/users',[]), null);
+    assert.equal(schemaSourceById('00000000-0000-0000-0000-000000000000',[]), null);
 });
 
 test('all dictionary metadata lives in the trusted frontend source registration', () => {
     for (const source of jsonEngineSources.list()) {
         assert.equal(jsonEngineSources.metadata(source.key).code, source.key);
         assert.ok(source.metadata.fields.length > 0);
-        assert.equal(jsonEngineSources.matchesDefinition(source.key, source.metadata), true);
+        assert.equal(source.schemaEvent,`schema.${source.key}.changed`);
     }
     assert.equal(jsonEngineSources.metadata('permissions'), undefined);
     assert.equal(jsonEngineSources.metadata('unknown'), undefined);
@@ -219,4 +228,15 @@ test('opaque schema records attach local metadata and reject malformed presentat
     assert.deepEqual(repair.invalidDocument,broken);
     assert.deepEqual(repair.schema.columns,[]);
     assert.equal(repair.schema.source,'organizations');
+});
+
+test('source-owned preview fixtures are fresh, local and preserve projected fields', () => {
+    for (const d of jsonEngineSources.list()) {
+        const fixture = d.preview();
+        assert.ok(fixture.rows.length > 0);
+        assert.notStrictEqual(fixture.rows,d.preview().rows);
+        assert.ok(fixture.rows.every(r=>typeof r.id==='string' && !('password' in r)));
+    }
+    assert.equal(jsonEngineSources.get('users').preview().rows[0].roleName,'Диспетчер');
+    assert.equal(jsonEngineSources.get('roles').preview().rows[0].permissionNames[0],'Просмотр пользователей');
 });

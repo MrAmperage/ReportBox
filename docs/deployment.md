@@ -75,15 +75,28 @@ curl -fsS http://localhost:8080/health/ready
 docker compose up --build -d
 ```
 
-При изменении зависимостей выполнить `sh scripts/bootstrap.sh` и сохранить обновлённые lock-файлы. Интеграционный тест Authentication включается `AUTH_TEST_DATABASE_URL` только для отдельной тестовой PostgreSQL с правом CREATE SCHEMA; детали — в [Authentication](modules/authentication.md#проверка). Проверки UI и SSE — в профильных документах.
+При изменении зависимостей выполнить `sh scripts/bootstrap.sh` и сохранить обновлённые lock-файлы. Интеграционные тесты Authentication и Schemas включаются `AUTH_TEST_DATABASE_URL` только для отдельной тестовой PostgreSQL с правом CREATE SCHEMA; детали — в [Authentication](modules/authentication.md#проверка) и [Schemas](modules/schemas.md#проверки). Проверки UI и SSE — в профильных документах.
+
+### Бюджет frontend и проверка сжатия
+
+Production build контролирует начальные JS/CSS-бандлы в `frontend/angular.json`: предупреждение 1,2 МБ, ошибка 1,5 МБ (проверенный исходный initial total — 1,04 МБ в CI `a408286a`). `resource-budget.test.mjs` отдельно проверяет неизменяемый SVG фона: до 3,6 млн байт исходного файла и до 1 млн байт при gzip. Это регрессионные ограничения, не цели ухудшения изображения; `deck.gl` и SVG не удалять для формального уменьшения размера. Фактический размер передачи зависит от HTTP proxy.
+
+Для проверки внешнего proxy взять URL крупного хешированного CSS или SVG из вкладки Network на развёрнутом приложении. Подставить реальный URL в переменную `ASSET_URL` и сравнить ответы GET (не HEAD):
+
+```sh
+curl -fsS -H 'Accept-Encoding: identity' -D - -o /dev/null -w '\nDownloaded: %{size_download} bytes\n' "$ASSET_URL"
+curl -fsS -H 'Accept-Encoding: gzip' -D - -o /dev/null -w '\nDownloaded: %{size_download} bytes\n' "$ASSET_URL"
+```
+
+Для второго ответа ожидаются `Content-Encoding: gzip`, корректный `Vary: Accept-Encoding` и уменьшение размера передачи; сравнивать успешные ответы одного ресурса. Если внешний Caddy не сжимает ресурсы, проверить действующую конфигурацию `encode gzip`/`encode zstd gzip` и отсутствие буферизации SSE. Не менять production-конфигурацию или правила forward proxy автоматически. Проверка реальных HTTP-заголовков остаётся отдельной операцией на развёрнутом сервере.
 
 ## GitHub Actions
 
 Workflow: [`.github/workflows/docker.yaml`](../.github/workflows/docker.yaml).
 
-- PR в main: Go unit-тесты и интеграционный тест Authentication с отдельным временным PostgreSQL 17, затем Docker-сборка (включает Node-тесты и Angular build), без публикации или SSH.
+- PR в main: Go unit-тесты и интеграционные тесты Authentication и Schemas с отдельным временным PostgreSQL 17, затем Docker-сборка (включает Node-тесты и Angular build), без публикации или SSH.
 - Push/ручной запуск для main: те же тесты, публикация `latest` и SHA коммита, затем SSH-деплой по digest, возвращённому шагом сборки. Тег SHA полезен для поиска версии; digest идентифицирует содержимое независимо от изменения тегов. Actions привязаны к полным SHA.
-- Тестовый PostgreSQL имеет одноразовые CI-учётные данные, не получает production-секреты. `AUTH_TEST_DATABASE_URL` включает имеющийся интеграционный тест. Для локального запуска интеграционного теста использовать только отдельную тестовую БД. Не подключать его к production.
+- Тестовый PostgreSQL имеет одноразовые CI-учётные данные, не получает production-секреты. `AUTH_TEST_DATABASE_URL` включает PostgreSQL-интеграционные тесты. Для локального запуска этих тестов использовать только отдельную тестовую БД. Не подключать его к production.
 - Deploy работает последовательно в группе main; PR не получает секретов публикации/SSH. Ветка main должна быть защищена; рекомендовать обязательные проверки перед merge (настройки защиты ветки не проверены).
 
 GitHub Secrets:
