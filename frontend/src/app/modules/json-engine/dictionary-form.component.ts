@@ -7,17 +7,7 @@ import { draftList, draftText, fieldDefinition, type Definition, type DisplayFie
 let nextForm = 0;
 @Component({
     selector: 'app-dictionary-form', standalone: true, imports: [FormsModule, NzInputModule, NzSelectModule], changeDetection: ChangeDetectionStrategy.OnPush,
-    template: `@for(f of fields();track f.field){@if(meta(f.field);as m){<div class="field"><label [for]="fieldId(f.field)">{{f.label}} @if(m.required){<span class="required">*</span>}</label>
-@switch(m.type){
- @case('textarea'){<textarea nz-input [id]="fieldId(f.field)" rows="4" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [maxlength]="m.maxLength||2000" [disabled]="disabled()"></textarea>}
- @case('timezone'){<nz-select [nzId]="fieldId(f.field)" nzShowSearch [nzOptions]="zoneOptions(text(f.field))" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [nzDisabled]="disabled()"/>}
- @case('reference'){<nz-select [nzId]="fieldId(f.field)" nzShowSearch nzPlaceHolder="Выберите значение" [nzOptions]="options()[f.field]||[]" [ngModel]="text(f.field)||null" (ngModelChange)="change(f.field,$event??'')" [nzDisabled]="disabled()||optionsBusy()" [nzLoading]="optionsBusy()"/>}
- @case('multiselect'){<nz-select [nzId]="fieldId(f.field)" nzMode="multiple" nzShowSearch nzPlaceHolder="Выберите значения" [nzOptions]="options()[f.field]||[]" [ngModel]="list(f.field)" (ngModelChange)="change(f.field,$event)" [nzDisabled]="disabled()||optionsBusy()" [nzLoading]="optionsBusy()" [nzMaxTagCount]="3"/>}
- @case('password'){<input nz-input type="password" [id]="fieldId(f.field)" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" autocomplete="new-password" [disabled]="disabled()"/>}
- @default{<input nz-input [id]="fieldId(f.field)" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [maxlength]="m.maxLength||200" [disabled]="disabled()" autocapitalize="none"/>}
-}
-@if(m.hint){<span class="hint">{{m.hint}}</span>}
-</div>}}`, styles: [`:host{display:grid;gap:16px}.field{display:grid;gap:6px;min-width:0}.field label{font-weight:500}.required{color:#cf1322}.hint{font-size:12px;color:#626d7a}nz-select{width:100%}`]
+    templateUrl: './dictionary-form.component.html', styleUrl: './dictionary-form.component.css'
 })
 export class DictionaryFormComponent {
     readonly fields = input.required<readonly DisplayField[]>();

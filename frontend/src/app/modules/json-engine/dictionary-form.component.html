@@ -1,0 +1,11 @@
+@for(f of fields();track f.field){@if(meta(f.field);as m){<div class="field rb-form-field"><label [for]="fieldId(f.field)">{{f.label}} @if(m.required){<span class="rb-required">*</span>}</label>
+@switch(m.type){
+ @case('textarea'){<textarea nz-input [id]="fieldId(f.field)" rows="4" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [maxlength]="m.maxLength||2000" [disabled]="disabled()"></textarea>}
+ @case('timezone'){<nz-select class="rb-select-full" [nzId]="fieldId(f.field)" nzShowSearch [nzOptions]="zoneOptions(text(f.field))" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [nzDisabled]="disabled()"/>}
+ @case('reference'){<nz-select class="rb-select-full" [nzId]="fieldId(f.field)" nzShowSearch nzPlaceHolder="Выберите значение" [nzOptions]="options()[f.field]||[]" [ngModel]="text(f.field)||null" (ngModelChange)="change(f.field,$event??'')" [nzDisabled]="disabled()||optionsBusy()" [nzLoading]="optionsBusy()"/>}
+ @case('multiselect'){<nz-select class="rb-select-full" [nzId]="fieldId(f.field)" nzMode="multiple" nzShowSearch nzPlaceHolder="Выберите значения" [nzOptions]="options()[f.field]||[]" [ngModel]="list(f.field)" (ngModelChange)="change(f.field,$event)" [nzDisabled]="disabled()||optionsBusy()" [nzLoading]="optionsBusy()" [nzMaxTagCount]="3"/>}
+ @case('password'){<input nz-input type="password" [id]="fieldId(f.field)" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" autocomplete="new-password" [disabled]="disabled()"/>}
+ @default{<input nz-input [id]="fieldId(f.field)" [ngModel]="text(f.field)" (ngModelChange)="change(f.field,$event)" [maxlength]="m.maxLength||200" [disabled]="disabled()" autocapitalize="none"/>}
+}
+@if(m.hint){<span class="rb-hint">{{m.hint}}</span>}
+</div>}}

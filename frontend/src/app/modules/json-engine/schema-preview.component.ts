@@ -85,19 +85,7 @@ class PreviewState {
 }
 @Component({
     selector: 'app-schema-preview', standalone: true, imports: [NgTemplateOutlet, NzButtonModule, NzAlertModule, SchemaRendererComponent, DictionaryFormComponent], changeDetection: ChangeDetectionStrategy.OnPush,
-    template: `<ng-container *ngTemplateOutlet="tree;context:{$implicit:root()}"/>
-    <ng-template #tree let-node>
-        @if(node.message()){<nz-alert class="notice" nzType="success" nzShowIcon [nzMessage]="node.message()"/>}
-        @if(node.editor()){
-            <div class="preview-form"><app-dictionary-form [fields]="node.fields()" [definition]="node.record.definition" [draft]="node.draft()" [options]="node.fixture.options" (changed)="node.draft.set($event)"/>
-                @if(node.error()){<nz-alert nzType="error" nzShowIcon [nzMessage]="node.error()"/>}
-                <div class="controls"><button nz-button (click)="node.close()">Отмена</button><button nz-button nzType="primary" (click)="node.save()">Сохранить пример</button></div>
-            </div>
-        }@else{
-            <app-schema-renderer [schema]="node.record.schema" [definition]="node.record.definition" [rows]="node.rows()" [entity]="node.selected()" [profile]="node.selectedId() !== null" [ready]="true" [canCreate]="node.canCreate" [actionsFor]="node.actionsFor" [relationAllowed]="node.relationAllowed" [relationTemplate]="relation" (open)="node.open($event)" (back)="node.back()" (create)="node.edit(null,'create')" (action)="node.action($event)" (refresh)="node.reset()"/>
-            <ng-template #relation let-key>@if(node.related(key);as linked){<ng-container *ngTemplateOutlet="tree;context:{$implicit:linked}"/>}</ng-template>
-        }
-    </ng-template>`, styles: [`:host{display:block;margin-top:16px;min-width:0}.preview-form{max-width:560px;display:grid;gap:16px;margin:auto}.controls{display:flex;justify-content:flex-end;gap:8px}.notice{margin-bottom:12px}`]
+    templateUrl: './schema-preview.component.html', styleUrl: './schema-preview.component.css'
 })
 export class SchemaPreviewComponent {
     readonly record = input.required<SchemaRecord>();

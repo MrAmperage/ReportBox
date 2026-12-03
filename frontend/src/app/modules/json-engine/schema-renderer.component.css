@@ -1,0 +1,56 @@
+:host {
+    display: block;
+    min-width: 0;
+}
+
+.head {
+    margin-bottom: var(--reportbox-space-4);
+}
+
+.toolbar,.actions {
+    align-items: center;
+    margin-bottom: var(--reportbox-space-3);
+}
+
+.toolbar input {
+    flex: 1;
+    max-width: 420px;
+    min-width: 160px;
+}
+
+.toolbar nz-select {
+    min-width: 150px;
+}
+
+.panel {
+    padding: var(--reportbox-space-4);
+    margin-bottom: var(--reportbox-space-3);
+}
+
+h3 {
+    font-size: var(--reportbox-font-lg);
+    font-weight: 500;
+    margin: 0 0 var(--reportbox-space-4);
+}
+
+.details {
+    display: grid;
+    gap: var(--reportbox-space-5);
+}
+
+.muted {
+    color: var(--reportbox-muted);
+    font-size: var(--reportbox-font-xs);
+    margin-bottom: var(--reportbox-space-1);
+}
+
+.field-value {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width:767px) {
+    .details {
+        grid-template-columns: 1fr !important;
+    }
+}

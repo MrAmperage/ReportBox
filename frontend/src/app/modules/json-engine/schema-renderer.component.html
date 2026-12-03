@@ -1,0 +1,32 @@
+@if (profile() && !entity()) {
+  <div class="head rb-heading"><button nz-button nzType="link" (click)="back.emit()">← {{schema().title}}</button></div>
+  @if(error()){<nz-alert nzType="warning" nzShowIcon [nzMessage]="error()"/><button nz-button (click)="refresh.emit()">Повторить</button>}
+  @else if(!ready()){<nz-spin nzSimple/>}
+  @else{<nz-alert nzType="warning" nzShowIcon nzMessage="Запись недоступна. Вернитесь к списку."/>}
+}@else if (entity(); as item) {
+  <div class="head rb-heading"><div><button nz-button nzType="link" (click)="back.emit()">← {{schema().title}}</button><h1 class="rb-page-title">{{value(item,schema().profile.titleField)}}</h1></div><div class="actions rb-controls">@for(a of actionsFor()(item);track a.id){<button nz-button [nzDanger]="a.danger??false" (click)="action.emit({row:item.id,action:a.id})">{{a.label}}</button>}</div></div>
+  @if(error()){<nz-alert nzType="warning" nzShowIcon [nzMessage]="error()"/><button nz-button (click)="refresh.emit()">Повторить</button>}
+  @if(busy()&&!ready()){<nz-spin nzSimple/>}
+    <nz-tabs [nzSelectedIndex]="tabIndex()" (nzSelectedIndexChange)="selectedTab.set($event)">
+      @for(tab of tabs();track tab.id){<nz-tab [nzTitle]="tab.label">
+        @if(tab.id===activeTab()?.id){
+          @for(block of tab.blocks;track $index){
+            @if(block.kind==='fields'){
+              <section class="panel rb-surface"><h3>{{block.label}}</h3><div class="details" [style.grid-template-columns]="'repeat('+block.columns+',minmax(0,1fr))'">
+                @for(f of block.fields;track f.field){<div><div class="muted">{{f.label}}</div>@if(type(f.field)==='status'){<nz-badge [nzStatus]="item[f.field]===true?'success':'default'" [nzText]="value(item,f.field)"/>}@else{<div class="field-value">{{value(item,f.field)}}</div>}</div>}
+              </div></section>
+            }@else if(relationTemplate();as relation){<section class="panel rb-surface"><h3>{{block.label}}</h3><ng-container *ngTemplateOutlet="relation;context:{$implicit:block.relation??'',entity:item}"/></section>}
+          }
+        }
+      </nz-tab>}
+    </nz-tabs>
+}@else{
+  <div class="head rb-heading"><h1 class="rb-page-title">{{schema().title}}</h1>@if(canCreate()){<button nz-button nzType="primary" (click)="create.emit()">{{definition().createLabel??'Создать'}}</button>}</div>
+  <div class="toolbar rb-controls">
+    @if(schema().search.length){<input nz-input placeholder="Поиск" aria-label="Поиск" [ngModel]="query()" (ngModelChange)="query.set($event)"/>}
+    @for(key of schema().filters;track key){<nz-select [ngModel]="filterValue(key)" (ngModelChange)="setFilter(key,$event)" [attr.aria-label]="label(key)"><nz-option nzValue="all" [nzLabel]="label(key)+': все'"/><nz-option nzValue="active" [nzLabel]="filterLabel(key,true)"/><nz-option nzValue="inactive" [nzLabel]="filterLabel(key,false)"/></nz-select>}
+    @if(sortable().length){<nz-select [ngModel]="sort()" (ngModelChange)="sort.set($event)" aria-label="Сортировка"><nz-option nzValue="" nzLabel="Без сортировки"/>@for(c of sortable();track c.field){<nz-option [nzValue]="c.field" [nzLabel]="c.label"/>}</nz-select>@if(sort()){<button nz-button (click)="direction.update(reverse)" aria-label="Направление сортировки">{{direction()===1?'↑':'↓'}}</button>}}
+    <span class="rb-spacer"></span><button nz-button (click)="refresh.emit()">Обновить</button>
+  </div>
+  <app-recycle-view [label]="schema().title" [headers]="headers()" [columns]="columns()" [rows]="projected()" [ready]="ready()" [busy]="busy()" [error]="error()" [openable]="true" [minWidth]="minWidth()" (opened)="open.emit($event)" (retry)="refresh.emit()" (chosen)="action.emit($event)"/>
+}

@@ -1,0 +1,14 @@
+:host {
+    display: block;
+    margin-top: var(--reportbox-space-4);
+    min-width: 0;
+}
+
+.preview-form {
+    max-width: 560px;
+    margin: auto;
+}
+
+.controls {
+    justify-content: flex-end;
+}

@@ -1,0 +1,12 @@
+@if (view(); as state) {
+    @if (state.kind === 'ready') {
+        <ng-container *ngComponentOutlet="state.component; inputs: state.inputs"></ng-container>
+    } @else {
+        <section class="rb-section-state">
+            <h1>{{ section().title }}</h1>
+            @if (state.kind === 'loading') { <div role="status" aria-label="Загрузка раздела"><nz-spin nzSimple /></div> }
+            @else if (state.kind === 'error') { <nz-alert nzType="error" nzShowIcon nzMessage="Не удалось открыть раздел. Обновите страницу и попробуйте ещё раз." /> }
+            @else { <p>Раздел находится в разработке.</p> }
+        </section>
+    }
+}

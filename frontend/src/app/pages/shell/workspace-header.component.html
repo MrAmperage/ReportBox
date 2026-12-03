@@ -1,0 +1,70 @@
+<header class="workspace-header">
+    <div class="brand-area">
+        <button nz-button nzType="text" type="button" class="mobile-toggle" #mobileToggle
+            [attr.aria-label]="collapsed() ? 'Открыть меню' : 'Закрыть меню'"
+            [attr.aria-expanded]="!collapsed()" aria-controls="workspace-navigation" (click)="toggleNavigation.emit()">
+            <nz-icon [nzType]="collapsed() ? 'menu-unfold' : 'menu-fold'" />
+        </button>
+        <span class="brand">REPORT <span>BOX</span></span>
+    </div>
+    <button nz-button nzType="text" type="button" class="account" [nzLoading]="pending()"
+        [attr.aria-label]="'Профиль пользователя ' + principal().user.login" [attr.title]="accountSubtitle()" (click)="openProfile()">
+        <nz-icon nzType="user" class="account-icon" />
+        <span class="identity"><span class="login rb-ellipsis">{{ principal().user.login }}</span><span class="role rb-ellipsis">{{ accountSubtitle() }}</span></span>
+    </button>
+</header>
+@if (dialog(); as kind) {
+    <nz-modal [nzVisible]="true" [nzCentered]="true" [nzWidth]="480" [nzTitle]="kind==='profile'?'Профиль':'Смена пароля'"
+        [nzMaskClosable]="false" [nzKeyboard]="!busy()" [nzClosable]="!busy()" (nzOnCancel)="close()">
+        <ng-container *nzModalContent>
+            @if (kind==='profile') {
+                <dl class="profile"><dt>Логин</dt><dd>{{principal().user.login}}</dd><dt>ФИО</dt><dd>{{fullName() || 'Не указано'}}</dd><dt>Роль</dt><dd>{{roleLabel()}}</dd></dl>
+                @if (systemAccount()) {
+                    <div class="context-field">
+                        <label for="profile-organization">Организация</label>
+                        <nz-select class="rb-select-full" nzId="profile-organization" nzShowSearch [nzOptions]="contextOptions()"
+                            [ngModel]="selectedOrganization()" (ngModelChange)="selectedOrganization.set($event)"
+                            [nzLoading]="contexts.busy()" [nzDisabled]="busy()"
+                            nzPlaceHolder="Выберите организацию" />
+                        @if (contexts.error()) {
+                            <nz-alert nzType="error" nzShowIcon [nzMessage]="contexts.error()" />
+                            <button nz-button nzType="link" type="button" [disabled]="busy()" (click)="contexts.retry()">Повторить загрузку</button>
+                        }
+                    </div>
+                } @else {
+                    <dl class="profile organization-value"><dt>Организация</dt><dd>{{organizationLabel()}}</dd></dl>
+                }
+                <div class="security">
+                    <h3>Безопасность</h3>
+                    <button nz-button type="button" class="password-action" [disabled]="busy()" (click)="openPassword()">
+                        <nz-icon nzType="key" /> Сменить пароль
+                    </button>
+                </div>
+            } @else {
+                <div class="password-form">
+                    <label for="old-password">Текущий пароль</label><input id="old-password" nz-input type="password" [(ngModel)]="oldPassword" autocomplete="current-password" [disabled]="busy()" />
+                    <label for="new-password">Новый пароль</label><input id="new-password" nz-input type="password" [(ngModel)]="newPassword" autocomplete="new-password" [disabled]="busy()" />
+                    <label for="repeat-password">Повторите пароль</label><input id="repeat-password" nz-input type="password" [(ngModel)]="confirmation" autocomplete="new-password" [disabled]="busy()" />
+                    <p>После смены пароля все ваши сеансы завершатся. Потребуется войти снова.</p>
+                </div>
+            }
+            @if(error()){<nz-alert class="profile-error" nzType="error" nzShowIcon [nzMessage]="error()" />}
+        </ng-container>
+        <div *nzModalFooter class="profile-footer">
+            @if (kind==='profile') {
+                <button nz-button nzDanger type="button" [disabled]="busy()" (click)="logout.emit()"><nz-icon nzType="logout" /> Выйти</button>
+                <div class="rb-controls">
+                    @if (systemAccount()) {
+                        <button nz-button type="button" [disabled]="busy()" (click)="close()">Отмена</button>
+                        <button nz-button nzType="primary" type="button" [nzLoading]="saving()" [disabled]="!canSaveContext()" (click)="submit()">Сохранить</button>
+                    } @else {
+                        <button nz-button type="button" [disabled]="busy()" (click)="close()">Закрыть</button>
+                    }
+                </div>
+            } @else {
+                <button nz-button type="button" [disabled]="busy()" (click)="backToProfile()">Назад</button>
+                <button nz-button nzType="primary" type="button" [nzLoading]="saving()" [disabled]="busy()" (click)="submit()">Сохранить</button>
+            }
+        </div>
+    </nz-modal>
+}

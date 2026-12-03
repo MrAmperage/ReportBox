@@ -63,7 +63,7 @@ export class SessionWorkspaceComponent {
 }
 @Component({
     standalone: true, imports: [SessionWorkspaceComponent, NzSpinModule], changeDetection: ChangeDetectionStrategy.OnPush,
-    template: `@for (epoch of auth.ActiveScope(); track epoch) {<app-session-workspace />} @empty {<div class="loading" role="status" aria-label="Проверка входа"><nz-spin nzSimple /></div>}`,
-    styles: [`:host{display:block;min-height:100vh;background:#f5f7fa}.loading{min-height:100vh;display:grid;place-items:center}`],
+    templateUrl: './shell-root.component.html',
+    styleUrl: './shell-root.component.css',
 })
 export class ShellComponent { readonly auth = inject(AuthenticationService); }

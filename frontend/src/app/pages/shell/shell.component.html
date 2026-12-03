@@ -10,10 +10,10 @@
             </nz-sider>
             <nz-content class="workspace-content" [attr.inert]="mobile() && !collapsed() ? '' : null">
                 <main>
-                    @if (menu.error()) { <div class="unavailable"><nz-alert nzType="warning" nzShowIcon [nzMessage]="menu.error()"/><button nz-button (click)="menu.retry()">Повторить загрузку меню</button></div> }
+                    @if (menu.error()) { <div class="rb-section-state"><nz-alert nzType="warning" nzShowIcon [nzMessage]="menu.error()"/><button nz-button (click)="menu.retry()">Повторить загрузку меню</button></div> }
                     @for (section of activeSections(); track section.id) { <app-workspace-section [section]="section" /> }
                     @empty {
-                        <section class="unavailable">
+                        <section class="rb-section-state">
                             @if (!menu.ready() && !menu.error()) {<nz-spin nzSimple/>}
                             @else if (requestedRoute() !== null) {<h1>Раздел недоступен</h1><p>Выберите доступный раздел в меню или обратитесь к администратору.</p>}
                             @else {<h1>Рабочее пространство</h1><p>Нет доступных разделов. Обратитесь к администратору.</p>}
@@ -23,4 +23,4 @@
             </nz-content>
         </nz-layout>
     </nz-layout>
-} @else {<div class="loading" role="status" aria-label="Проверка входа"><nz-spin nzSimple /></div>}
+} @else {<div class="rb-fullscreen-loading" role="status" aria-label="Проверка входа"><nz-spin nzSimple /></div>}

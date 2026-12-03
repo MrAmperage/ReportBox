@@ -17,52 +17,8 @@ export interface RecycleAction { row: string; action: string }
     selector: 'app-recycle-view', standalone: true,
     imports: [ScrollingModule, NzButtonModule, NzDropdownModule, NzMenuModule, NzAlertModule, NzEmptyModule, NzSpinModule, NzBadgeModule, NzIconModule],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    template: `
-      <div class="surface">
-        <div class="table-scroll">
-          <div class="table" [class.single-column]="!showActions()" [style.min-width.px]="minWidth()" role="table" [attr.aria-label]="label()" [attr.aria-rowcount]="ready() ? rows().length + 1 : -1">
-            <div class="heading line" role="row" [style.grid-template-columns]="columns()">
-              @for (title of headers(); track $index) { <div role="columnheader">{{title}}</div> }
-              @if (showActions()) { <div role="columnheader" class="actions-heading">Действия</div> }
-            </div>
-            @if (rows().length) { <cdk-virtual-scroll-viewport class="viewport" [style.height]="viewportHeight()" [itemSize]="64" [minBufferPx]="256" [maxBufferPx]="512" role="rowgroup" tabindex="0" [attr.aria-label]="'Список: ' + label()">
-              <div *cdkVirtualFor="let row of rows(); let i = index; trackBy: trackRow; templateCacheSize: 24" class="line data-row" role="row"
-                  [attr.aria-rowindex]="i + 2" [style.grid-template-columns]="columns()">
-                @for (cell of row.cells; track $index; let first = $first) {
-                  <div class="cell" role="cell">
-                    @if (first && openable()) { <button type="button" class="open-row" [title]="cell.text" (click)="opened.emit(row.id)">@if(cell.active !== undefined){<nz-badge [nzStatus]="cell.active ? 'success' : 'default'" [nzText]="cell.text"/>}@else{ {{cell.text}} }</button> }
-                    @else if (cell.active !== undefined) { <nz-badge [nzStatus]="cell.active ? 'success' : 'default'" [nzText]="cell.text" /> }
-                    @else { <span class="value" [title]="cell.text">{{cell.text}}</span> }
-                    @if (cell.secondary) { <span class="secondary" [title]="cell.secondary">{{cell.secondary}}</span> }
-                  </div>
-                }
-                @if (showActions()) { <div role="cell" class="actions">
-                  @if (row.actions.length) {
-                    <button nz-button nzType="text" nz-dropdown [nzDropdownMenu]="menu" nzTrigger="click" nzPlacement="bottomRight"
-                      [attr.aria-label]="'Действия: ' + row.cells[0].text"><nz-icon nzType="ellipsis" /></button>
-                    <nz-dropdown-menu #menu="nzDropdownMenu"><ul nz-menu [nzSelectable]="false">
-                      @for (action of row.actions; track action.id) {
-                        <li nz-menu-item [nzDanger]="action.danger ?? false" (click)="chosen.emit({row: row.id, action: action.id})">{{action.label}}</li>
-                      }
-                    </ul></nz-dropdown-menu>
-                  } @else { <span class="secondary">—</span> }
-                </div> }
-              </div>
-            </cdk-virtual-scroll-viewport> }
-          </div>
-        </div>
-        @if (!rows().length && ready() && !busy() && !error()) { <nz-empty [nzNotFoundContent]="empty()" /> }
-        @if (error()) { <div class="notice"><nz-alert nzType="error" nzShowIcon [nzMessage]="error()" /><button nz-button (click)="retry.emit()">Повторить</button></div> }
-        <div class="footer">
-          <span>Показано: {{rows().length}}</span>
-          @if (busy()) { <nz-spin nzSimple nzSize="small" /><span>Загрузка…</span> }
-        </div>
-      </div>
-    `,
-    styles: [`
-      :host{display:block;min-width:0}.surface{background:white;border:1px solid #e6e9ed;border-radius:8px;overflow:hidden}
-      .table-scroll{overflow-x:auto}.table{min-width:720px}.table.single-column{min-width:0}.line{display:grid;align-items:center;gap:12px;padding:0 16px}.heading{height:44px;background:#f5f7fa;border-bottom:1px solid #e6e9ed;font-weight:500;color:#202c40;overflow-y:hidden;scrollbar-gutter:stable}.viewport{height:clamp(192px,calc(100dvh - 260px),850px);width:100%;outline-offset:-2px;scrollbar-gutter:stable}.data-row{height:64px;box-sizing:border-box;border-bottom:1px solid #edf0f3}.data-row:hover{background:#f8faff}.cell{display:flex;flex-direction:column;justify-content:center;min-width:0;gap:3px}.value,.secondary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.value{font-weight:500}.open-row{display:block;text-align:left;background:none;border:0;padding:0;color:#0958d9;font:inherit;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.open-row:hover{text-decoration:underline}.secondary{font-size:12px;color:#626d7a}.actions,.actions-heading{text-align:right}.footer{display:flex;align-items:center;justify-content:flex-end;gap:12px;min-height:44px;padding:8px 16px;border-top:1px solid #e6e9ed;color:#626d7a;font-size:13px}.notice{display:flex;align-items:center;gap:8px;padding:12px}.notice nz-alert{flex:1}nz-empty{margin:16px}.viewport:focus-visible{outline:2px solid #1677ff}
-    `],
+    templateUrl: './recycle-view.component.html',
+    styleUrl: './recycle-view.component.css',
 })
 export class RecycleViewComponent {
     readonly label = input.required<string>();

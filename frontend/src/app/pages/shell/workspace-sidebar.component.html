@@ -1,0 +1,43 @@
+<nav id="workspace-navigation" aria-label="Разделы ReportBox" class="navigation">
+    @if (collapsed()) {
+        <ul nz-menu nzMode="inline" nzTheme="dark" [nzInlineCollapsed]="true" class="menu rb-workspace-menu menu-collapsed">
+            @for (item of leaves(); track item.id) {
+                <li nz-menu-item [nzSelected]="selectedRoute() === item.route">
+                    <a [routerLink]="['/workspace', item.route]" [attr.aria-label]="item.title" [attr.title]="item.title"
+                        [attr.aria-current]="selectedRoute() === item.route ? 'page' : null" (click)="selected.emit()">
+                        <nz-icon [nzType]="item.icon" />
+                    </a>
+                </li>
+            }
+        </ul>
+    } @else {
+        <ul nz-menu nzMode="inline" nzTheme="dark" [nzInlineCollapsed]="false" class="menu rb-workspace-menu">
+            <ng-container *ngTemplateOutlet="navigationItems; context: {$implicit: nodes(), depth: 0}"></ng-container>
+            <ng-template #navigationItems let-entries let-depth="depth">
+                @for (item of entries; track item.id) {
+                    @if (item.kind === 'group') {
+                        <li nz-submenu [nzTitle]="item.title" [nzIcon]="item.icon" [nzPaddingLeft]="24 + 16 * depth"
+                            [nzOpen]="IsOpen(item)" (nzOpenChange)="SetOpen(item.id, $event)">
+                            <ul><ng-container *ngTemplateOutlet="navigationItems; context: {$implicit: item.children, depth: depth + 1}"></ng-container></ul>
+                        </li>
+                    } @else {
+                        <li nz-menu-item [nzSelected]="selectedRoute() === item.route" [nzPaddingLeft]="24 + 16 * depth">
+                            <a [routerLink]="['/workspace', item.route]" [attr.aria-label]="item.title"
+                                [attr.aria-current]="selectedRoute() === item.route ? 'page' : null" (click)="selected.emit()">
+                                <nz-icon [nzType]="item.icon" /><span>{{ item.title }}</span>
+                            </a>
+                        </li>
+                    }
+                }
+            </ng-template>
+        </ul>
+    }
+    <div class="navigation-footer">
+        <button nz-button nzType="text" type="button" class="collapse" (click)="toggle.emit()"
+            [attr.aria-label]="collapsed() ? 'Развернуть меню' : 'Свернуть меню'" [attr.aria-expanded]="!collapsed()"
+            aria-controls="workspace-navigation">
+            <nz-icon [nzType]="collapsed() ? 'menu-unfold' : 'menu-fold'" />
+            @if (!collapsed()) { <span>Свернуть</span> }
+        </button>
+    </div>
+</nav>

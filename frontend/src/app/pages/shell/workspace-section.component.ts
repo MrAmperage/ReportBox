@@ -11,21 +11,8 @@ type View = { kind: 'placeholder' | 'loading' | 'error' } | { kind: 'ready'; com
     standalone: true,
     imports: [NgComponentOutlet, NzAlertModule, NzSpinModule],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    template: `
-        @if (view(); as state) {
-            @if (state.kind === 'ready') {
-                <ng-container *ngComponentOutlet="state.component; inputs: state.inputs"></ng-container>
-            } @else {
-                <section class="section-state">
-                    <h1>{{ section().title }}</h1>
-                    @if (state.kind === 'loading') { <div role="status" aria-label="Загрузка раздела"><nz-spin nzSimple /></div> }
-                    @else if (state.kind === 'error') { <nz-alert nzType="error" nzShowIcon nzMessage="Не удалось открыть раздел. Обновите страницу и попробуйте ещё раз." /> }
-                    @else { <p>Раздел находится в разработке.</p> }
-                </section>
-            }
-        }
-    `,
-    styles: [`:host{display:block;height:100%;min-width:0}.section-state{padding:24px}.section-state h1{font-size:24px;font-weight:600;line-height:32px;margin:0 0 8px;color:var(--reportbox-ink)}.section-state p{margin:0;color:#626d7a}@media(max-width:767px){.section-state{padding:16px}}`],
+    templateUrl: './workspace-section.component.html',
+    styleUrl: './workspace-section.component.css',
 })
 export class WorkspaceSectionComponent {
     readonly section = input.required<NavigationSection>();
