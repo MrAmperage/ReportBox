@@ -66,6 +66,8 @@ jobs:
 
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      manifest_digest: ${{ steps.resolve.outputs.manifest_digest }}
+      config_digest: ${{ steps.resolve.outputs.config_digest }}
 
     steps:
       - name: Checkout repository
@@ -102,6 +104,44 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Resolve linux/amd64 image digests
+        id: resolve
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          index_json="$(docker buildx imagetools inspect --raw "$IMAGE_NAME@$IMAGE_DIGEST")"
+
+          manifest_digest="$(jq -er --arg digest "$IMAGE_DIGEST" '
+            if (.manifests | type) == "array" then
+              [.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")]
+              | if length == 1 then .[0].digest
+                else error("Expected exactly one linux/amd64 manifest") end
+            elif (.config.digest | type) == "string" then
+              $digest
+            else
+              error("Unsupported image manifest")
+            end
+          ' <<< "$index_json")"
+
+          [[ "$manifest_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          config_digest="$(docker buildx imagetools inspect --raw "$IMAGE_NAME@$manifest_digest" | jq -er '.config.digest')"
+          [[ "$config_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          echo "Published digest: $IMAGE_DIGEST"
+          echo "Platform manifest: $manifest_digest"
+          echo "Image config: $config_digest"
+
+          {
+            printf 'manifest_digest=%s\n' "$manifest_digest"
+            printf 'config_digest=%s\n' "$config_digest"
+          } >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Deploy ReportBox
     runs-on: ubuntu-latest
@@ -125,15 +165,24 @@ jobs:
 
           chmod 600 ~/.ssh/reportbox_deploy ~/.ssh/known_hosts
 
+          ssh-keygen -y -P '' -f ~/.ssh/reportbox_deploy >/dev/null
+
       - name: Deploy exact image
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          MANIFEST_DIGEST: ${{ needs.build.outputs.manifest_digest }}
+          CONFIG_DIGEST: ${{ needs.build.outputs.config_digest }}
         run: |
           set -euo pipefail
 
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          for value in "$IMAGE_DIGEST" "$MANIFEST_DIGEST" "$CONFIG_DIGEST"; do
+            [[ "$value" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+              echo "ERROR: Invalid or missing image digest" >&2
+              exit 1
+            }
+          done
 
           ssh \
             -i ~/.ssh/reportbox_deploy \
@@ -141,38 +190,83 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o BatchMode=yes \
             -o ConnectTimeout=15 \
-            "$DEPLOY_USER@$DEPLOY_HOST" "bash -se -- $IMAGE_DIGEST" <<'REMOTE'
+            "$DEPLOY_USER@$DEPLOY_HOST" "bash -se -- $IMAGE_DIGEST $MANIFEST_DIGEST $CONFIG_DIGEST" <<'REMOTE'
 
           set -euo pipefail
 
           digest="$1"
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          expected_manifest="$2"
+          expected_config="$3"
+
+          for value in "$digest" "$expected_manifest" "$expected_config"; do
+            [[ "$value" =~ ^sha256:[0-9a-f]{64}$ ]]
+          done
 
           cd /opt/reportbox
 
-          # Preserve the existing production Compose file and its local image name.
           repository=mramperage/reportbox
           local_image="$repository:latest"
           immutable_image="$repository@$digest"
 
-          docker compose config --images reportbox | grep -Fx -e "$repository" -e "$local_image" >/dev/null
+          if ! docker compose config --images reportbox | grep -Fx -e "$repository" -e "$local_image" >/dev/null; then
+            echo "ERROR: Unexpected ReportBox image in production Compose" >&2
+            exit 1
+          fi
 
           docker pull "$immutable_image"
-
-          expected_id="$(docker image inspect --format '{{.Id}}' "$immutable_image")"
-
           docker image tag "$immutable_image" "$local_image"
 
-          docker compose up -d --no-deps --no-build --pull never \
-            --wait --wait-timeout 120 reportbox
+          start_reportbox() {
+            docker compose up -d --no-deps --no-build --pull never \
+              --wait --wait-timeout 120 "$@" reportbox
+          }
 
-          container="$(docker compose ps -q reportbox)"
+          verify_image() {
+            local container actual_manifest actual_config
 
-          test -n "$container"
-          test "$(docker inspect --format '{{.Image}}' "$container")" = "$expected_id"
+            container="$(docker compose ps -q reportbox)" || return 1
+            if [[ -z "$container" ]]; then
+              echo "ERROR: ReportBox container not found" >&2
+              return 1
+            fi
 
-          curl --fail --silent --show-error --max-time 10 \
-            http://127.0.0.1:7613/health/ready
+            # Newer Docker/containerd exposes the platform manifest descriptor.
+            if ! actual_manifest="$(docker inspect --format '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$container" 2>/dev/null)"; then
+              actual_manifest=""
+            fi
+
+            if [[ -n "$actual_manifest" ]]; then
+              echo "Expected manifest: $expected_manifest"
+              echo "Running manifest:  $actual_manifest"
+              [[ "$actual_manifest" == "$expected_manifest" ]]
+            else
+              # Classic Docker image stores expose the config digest as Image ID.
+              actual_config="$(docker inspect --format '{{.Image}}' "$container")" || return 1
+              echo "Expected config: $expected_config"
+              echo "Running config:  $actual_config"
+              [[ "$actual_config" == "$expected_config" ]]
+            fi
+          }
+
+          start_reportbox
+
+          if ! verify_image; then
+            echo "WARNING: Image verification failed; recreating ReportBox once" >&2
+            start_reportbox --force-recreate
+            if ! verify_image; then
+              echo "ERROR: Running ReportBox image does not match the published image" >&2
+              exit 1
+            fi
+          fi
+
+          echo "Image verification passed"
+
+          if ! curl --fail --silent --show-error --max-time 10 \
+            http://127.0.0.1:7613/health/ready; then
+            echo "ERROR: ReportBox readiness check failed" >&2
+            exit 1
+          fi
+          echo
 
           # Never prune other applications' images, volumes or databases.
           docker image prune -a -f \
